@@ -35,8 +35,12 @@ void run(const char* path, const char* dumpPath) {
 
     ComPtr<IClassFactory> factory;
     check(getClassObject(webcam::source::kSourceClsid, IID_PPV_ARGS(&factory)), "DllGetClassObject");
+    // Windows 11 path: the Frame Server asks for IMFActivate, then activates the source.
+    ComPtr<IMFActivate> activate;
+    check(factory->CreateInstance(nullptr, IID_PPV_ARGS(&activate)), "CreateInstance(IMFActivate)");
     ComPtr<IMFMediaSource> source;
-    check(factory->CreateInstance(nullptr, IID_PPV_ARGS(&source)), "CreateInstance");
+    check(activate->ActivateObject(IID_PPV_ARGS(&source)), "ActivateObject");
+    std::puts("IMFActivate path: OK");
 
     ComPtr<IMFPresentationDescriptor> presentation;
     check(source->CreatePresentationDescriptor(&presentation), "CreatePresentationDescriptor");

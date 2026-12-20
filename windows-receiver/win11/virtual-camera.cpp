@@ -49,7 +49,7 @@ void requireElevation() {
 }
 
 CreateVirtualCameraFn loadCreateFunction() {
-    HMODULE module = LoadLibraryW(L"mf.dll");
+    HMODULE module = LoadLibraryW(L"mfsensorgroup.dll");
     FARPROC function = module ? GetProcAddress(module, "MFCreateVirtualCamera") : nullptr;
     if (!function) throw std::runtime_error("MFCreateVirtualCamera is not available: this needs Windows 11 22000 or later.");
     return reinterpret_cast<CreateVirtualCameraFn>(function);

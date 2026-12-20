@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -41,6 +42,31 @@ constexpr uint16_t phonePort = 9000;
 constexpr DWORD frameBytes = kWidth * kHeight * 3 / 2;
 constexpr LONGLONG frameDuration = 10'000'000LL / kFps;  // 100 ns units
 std::atomic<long> liveObjects{0};
+
+// Diagnostic trace, compiled in only with /DWEBCAM_TRACE. The Frame Server runs as a service, so the
+// log goes to C:\Users\Public (writable by services): C:\Users\Public\awebcam-trace.log.
+#ifndef WEBCAM_TRACE
+void trace(const char*, const GUID* = nullptr, const GUID* = nullptr, long = 0) {}
+#else
+void trace(const char* what, const GUID* a = nullptr, const GUID* b = nullptr, long value = 0) {
+    static std::mutex traceMutex;
+    std::lock_guard lock(traceMutex);
+    FILE* file = nullptr;
+    if (fopen_s(&file, "C:\\Users\\Public\\awebcam-trace.log", "a") != 0 || !file) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    char first[64] = "", second[64] = "";
+    auto format = [](const GUID* g, char* out) {
+        if (g) sprintf_s(out, 64, "{%08lX-%04hX-%04hX-%02X%02X-%02X%02X%02X%02X%02X%02X}", g->Data1, g->Data2, g->Data3,
+                         g->Data4[0], g->Data4[1], g->Data4[2], g->Data4[3], g->Data4[4], g->Data4[5], g->Data4[6], g->Data4[7]);
+    };
+    format(a, first);
+    format(b, second);
+    fprintf(file, "%02d:%02d:%02d.%03d pid=%lu tid=%lu %s %s %s 0x%lX\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds,
+            GetCurrentProcessId(), GetCurrentThreadId(), what, first, second, static_cast<unsigned long>(value));
+    fclose(file);
+}
+#endif
 
 using Nv12Buffer = std::vector<uint8_t>;
 
@@ -126,8 +152,11 @@ ComPtr<IMFSample> makeSample(uint64_t index, const Nv12Buffer* phoneFrame) {
     ComPtr<IMFSample> sample;
     if (FAILED(MFCreateSample(&sample))) return {};
     sample->AddBuffer(buffer.Get());
-    sample->SetSampleTime(static_cast<LONGLONG>(index) * frameDuration);
+    // Virtual-camera samples are stamped on the system clock (as in Microsoft's SimpleMediaSource).
+    const LONGLONG now = MFGetSystemTime();
+    sample->SetSampleTime(now);
     sample->SetSampleDuration(frameDuration);
+    sample->SetUINT64(MFSampleExtension_DeviceTimestamp, static_cast<UINT64>(now));
     sample->SetUINT32(MFSampleExtension_CleanPoint, TRUE);
     return sample;
 }
@@ -136,7 +165,7 @@ class CameraSource;
 
 // Produces frames only while the Frame Server has outstanding RequestSample tokens.
 // Frames are real-time paced: when no token is waiting, the frame slot is skipped.
-class CameraStream final : public IMFMediaStream {
+class CameraStream final : public IMFMediaStream2 {
 public:
     CameraStream(CameraSource* owner, IMFStreamDescriptor* descriptor, IMFMediaEventQueue* events)
         : owner_(owner), descriptor_(descriptor), events_(events) {}
@@ -146,11 +175,12 @@ public:
     STDMETHODIMP QueryInterface(REFIID riid, void** object) override {
         if (!object) return E_POINTER;
         if (riid == __uuidof(IUnknown) || riid == __uuidof(IMFMediaEventGenerator) ||
-            riid == __uuidof(IMFMediaStream)) {
-            *object = static_cast<IMFMediaStream*>(this);
+            riid == __uuidof(IMFMediaStream) || riid == __uuidof(IMFMediaStream2)) {
+            *object = static_cast<IMFMediaStream2*>(this);
             AddRef();
             return S_OK;
         }
+        trace("Stream.QI unsupported", &riid);
         *object = nullptr;
         return E_NOINTERFACE;
     }
@@ -189,7 +219,24 @@ public:
     STDMETHODIMP RequestSample(IUnknown* token) override {
         std::lock_guard lock(mutex_);
         if (!owner_) return MF_E_SHUTDOWN;
+        trace("Stream.RequestSample", nullptr, nullptr, static_cast<long>(tokens_.size()));
         tokens_.emplace_back(token);
+        return S_OK;
+    }
+
+    // IMFMediaStream2: the Frame Server drives virtual-camera streams through these.
+    STDMETHODIMP SetStreamState(MF_STREAM_STATE state) override {
+        std::lock_guard lock(mutex_);
+        if (!owner_) return MF_E_SHUTDOWN;
+        trace("Stream.SetStreamState", nullptr, nullptr, static_cast<long>(state));
+        state_ = state;
+        return S_OK;
+    }
+    STDMETHODIMP GetStreamState(MF_STREAM_STATE* state) override {
+        if (!state) return E_POINTER;
+        std::lock_guard lock(mutex_);
+        if (!owner_) return MF_E_SHUTDOWN;
+        *state = state_;
         return S_OK;
     }
 
@@ -284,7 +331,13 @@ private:
                 ComPtr<IMFSample> sample = makeSample(index, phoneFrame.get());
                 if (sample.Get()) {
                     if (token->Get()) sample->SetUnknown(MFSampleExtension_Token, token->Get());
-                    events_->QueueEventParamUnk(MEMediaSample, GUID_NULL, S_OK, sample.Get());
+                    const HRESULT queued = events_->QueueEventParamUnk(MEMediaSample, GUID_NULL, S_OK, sample.Get());
+                    if (index % 60 == 0 || FAILED(queued)) {
+                        trace(phoneFrame ? "Stream.Sample phone" : "Stream.Sample placeholder", nullptr, nullptr,
+                              static_cast<long>(queued));
+                    }
+                } else {
+                    trace("Stream.makeSample failed");
                 }
             }
             ++index;
@@ -305,6 +358,7 @@ private:
     std::jthread worker_;
     std::jthread phone_;
     bool running_ = false;
+    MF_STREAM_STATE state_ = MF_STREAM_STATE_STOPPED;
     std::mutex frameMutex_;
     std::shared_ptr<const Nv12Buffer> latest_;
 };
@@ -375,6 +429,7 @@ public:
             AddRef();
             return S_OK;
         }
+        trace("Source.QI unsupported", &riid);
         *object = nullptr;
         return E_NOINTERFACE;
     }
@@ -425,6 +480,7 @@ public:
                        const PROPVARIANT* startPosition) override {
         // Live source: the start position is ignored; only the default time format is accepted.
         (void)startPosition;
+        trace("Source.Start");
         if (!presentation) return E_INVALIDARG;
         if (timeFormat && *timeFormat != GUID_NULL) return MF_E_UNSUPPORTED_TIME_FORMAT;
         std::lock_guard lock(mutex_);
@@ -444,6 +500,7 @@ public:
     }
 
     STDMETHODIMP Stop() override {
+        trace("Source.Stop");
         std::lock_guard lock(mutex_);
         if (shut_) return MF_E_SHUTDOWN;
         stream_->halt();
@@ -452,9 +509,10 @@ public:
         return events_->QueueEventParamVar(MESourceStopped, GUID_NULL, S_OK, &empty);
     }
 
-    STDMETHODIMP Pause() override { return MF_E_INVALID_STATE_TRANSITION; }
+    STDMETHODIMP Pause() override { trace("Source.Pause"); return MF_E_INVALID_STATE_TRANSITION; }
 
     STDMETHODIMP Shutdown() override {
+        trace("Source.Shutdown");
         std::lock_guard lock(mutex_);
         if (shut_) return MF_E_SHUTDOWN;
         shut_ = true;
@@ -484,14 +542,16 @@ public:
     }
 
     // IMFGetService: no services offered, as in the Microsoft sample.
-    STDMETHODIMP GetService(REFGUID, REFIID, LPVOID* object) override {
+    STDMETHODIMP GetService(REFGUID service, REFIID riid, LPVOID* object) override {
+        trace("Source.GetService", &service, &riid);
         if (!object) return E_POINTER;
         *object = nullptr;
         return MF_E_UNSUPPORTED_SERVICE;
     }
 
     // IKsControl: no custom properties, methods or events in phase 2.
-    STDMETHODIMP KsProperty(PKSPROPERTY, ULONG, LPVOID, ULONG, ULONG* bytesReturned) override {
+    STDMETHODIMP KsProperty(PKSPROPERTY property, ULONG, LPVOID, ULONG, ULONG* bytesReturned) override {
+        if (property) trace("Source.KsProperty", &property->Set, nullptr, static_cast<long>(property->Id));
         if (bytesReturned) *bytesReturned = 0;
         return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
     }
@@ -535,6 +595,89 @@ HRESULT createSource(REFIID riid, void** object) {
     return hr;
 }
 
+// The Windows 11 Frame Server creates the registered CLSID as an IMFActivate and calls
+// ActivateObject to obtain the media source (same shape as Microsoft's VCamSample).
+// Attribute methods delegate to a plain attribute store.
+class Activator final : public IMFActivate {
+public:
+    Activator() { liveObjects.fetch_add(1); }
+    ~Activator() { liveObjects.fetch_sub(1); }
+
+    HRESULT initialize() { return MFCreateAttributes(&attributes_, 0); }
+
+    STDMETHODIMP QueryInterface(REFIID riid, void** object) override {
+        if (!object) return E_POINTER;
+        if (riid == __uuidof(IUnknown) || riid == __uuidof(IMFActivate) || riid == __uuidof(IMFAttributes)) {
+            *object = static_cast<IMFActivate*>(this);
+            AddRef();
+            return S_OK;
+        }
+        trace("Activator.QI unsupported", &riid);
+        *object = nullptr;
+        return E_NOINTERFACE;
+    }
+    STDMETHODIMP_(ULONG) AddRef() override { return ++refs_; }
+    STDMETHODIMP_(ULONG) Release() override {
+        const ULONG count = --refs_;
+        if (count == 0) delete this;
+        return count;
+    }
+
+    // IMFActivate
+    STDMETHODIMP ActivateObject(REFIID riid, void** object) override {
+        if (!object) return E_POINTER;
+        *object = nullptr;
+        trace("Activator.ActivateObject", &riid);
+        return createSource(riid, object);
+    }
+    STDMETHODIMP ShutdownObject() override { trace("Activator.ShutdownObject"); return S_OK; }
+    STDMETHODIMP DetachObject() override { trace("Activator.DetachObject"); return S_OK; }
+
+    // IMFAttributes
+    STDMETHODIMP GetItem(REFGUID key, PROPVARIANT* value) override { return attributes_->GetItem(key, value); }
+    STDMETHODIMP GetItemType(REFGUID key, MF_ATTRIBUTE_TYPE* type) override { return attributes_->GetItemType(key, type); }
+    STDMETHODIMP CompareItem(REFGUID key, REFPROPVARIANT value, BOOL* result) override { return attributes_->CompareItem(key, value, result); }
+    STDMETHODIMP Compare(IMFAttributes* theirs, MF_ATTRIBUTES_MATCH_TYPE type, BOOL* result) override { return attributes_->Compare(theirs, type, result); }
+    STDMETHODIMP GetUINT32(REFGUID key, UINT32* value) override { return attributes_->GetUINT32(key, value); }
+    STDMETHODIMP GetUINT64(REFGUID key, UINT64* value) override { return attributes_->GetUINT64(key, value); }
+    STDMETHODIMP GetDouble(REFGUID key, double* value) override { return attributes_->GetDouble(key, value); }
+    STDMETHODIMP GetGUID(REFGUID key, GUID* value) override { return attributes_->GetGUID(key, value); }
+    STDMETHODIMP GetStringLength(REFGUID key, UINT32* length) override { return attributes_->GetStringLength(key, length); }
+    STDMETHODIMP GetString(REFGUID key, LPWSTR buffer, UINT32 size, UINT32* length) override { return attributes_->GetString(key, buffer, size, length); }
+    STDMETHODIMP GetAllocatedString(REFGUID key, LPWSTR* value, UINT32* length) override { return attributes_->GetAllocatedString(key, value, length); }
+    STDMETHODIMP GetBlobSize(REFGUID key, UINT32* size) override { return attributes_->GetBlobSize(key, size); }
+    STDMETHODIMP GetBlob(REFGUID key, UINT8* buffer, UINT32 size, UINT32* written) override { return attributes_->GetBlob(key, buffer, size, written); }
+    STDMETHODIMP GetAllocatedBlob(REFGUID key, UINT8** buffer, UINT32* size) override { return attributes_->GetAllocatedBlob(key, buffer, size); }
+    STDMETHODIMP GetUnknown(REFGUID key, REFIID riid, LPVOID* object) override { return attributes_->GetUnknown(key, riid, object); }
+    STDMETHODIMP SetItem(REFGUID key, REFPROPVARIANT value) override { return attributes_->SetItem(key, value); }
+    STDMETHODIMP DeleteItem(REFGUID key) override { return attributes_->DeleteItem(key); }
+    STDMETHODIMP DeleteAllItems() override { return attributes_->DeleteAllItems(); }
+    STDMETHODIMP SetUINT32(REFGUID key, UINT32 value) override { return attributes_->SetUINT32(key, value); }
+    STDMETHODIMP SetUINT64(REFGUID key, UINT64 value) override { return attributes_->SetUINT64(key, value); }
+    STDMETHODIMP SetDouble(REFGUID key, double value) override { return attributes_->SetDouble(key, value); }
+    STDMETHODIMP SetGUID(REFGUID key, REFGUID value) override { return attributes_->SetGUID(key, value); }
+    STDMETHODIMP SetString(REFGUID key, LPCWSTR value) override { return attributes_->SetString(key, value); }
+    STDMETHODIMP SetBlob(REFGUID key, const UINT8* buffer, UINT32 size) override { return attributes_->SetBlob(key, buffer, size); }
+    STDMETHODIMP SetUnknown(REFGUID key, IUnknown* object) override { return attributes_->SetUnknown(key, object); }
+    STDMETHODIMP LockStore() override { return attributes_->LockStore(); }
+    STDMETHODIMP UnlockStore() override { return attributes_->UnlockStore(); }
+    STDMETHODIMP GetCount(UINT32* count) override { return attributes_->GetCount(count); }
+    STDMETHODIMP GetItemByIndex(UINT32 index, GUID* key, PROPVARIANT* value) override { return attributes_->GetItemByIndex(index, key, value); }
+    STDMETHODIMP CopyAllItems(IMFAttributes* destination) override { return attributes_->CopyAllItems(destination); }
+
+private:
+    std::atomic<ULONG> refs_{1};
+    ComPtr<IMFAttributes> attributes_;
+};
+
+HRESULT createActivator(REFIID riid, void** object) {
+    auto* activator = new Activator();
+    HRESULT hr = activator->initialize();
+    if (SUCCEEDED(hr)) hr = activator->QueryInterface(riid, object);
+    activator->Release();
+    return hr;
+}
+
 class ClassFactory final : public IClassFactory {
 public:
     STDMETHODIMP QueryInterface(REFIID riid, void** object) override {
@@ -554,6 +697,7 @@ public:
         if (!object) return E_POINTER;
         *object = nullptr;
         if (outer) return CLASS_E_NOAGGREGATION;
+        if (riid == __uuidof(IMFActivate) || riid == __uuidof(IMFAttributes)) return createActivator(riid, object);
         return createSource(riid, object);
     }
     STDMETHODIMP LockServer(BOOL lock) override {
