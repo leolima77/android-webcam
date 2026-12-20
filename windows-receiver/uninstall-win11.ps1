@@ -28,7 +28,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if (-not $SourceDir) { $SourceDir = Join-Path $PSScriptRoot 'build' }
-$cameraName = 'Webcam Android'
+$cameraPrefix = 'Webcam Android'
+$cameraRegKey = 'HKLM:\SOFTWARE\AndroidWebcam'
+$cameraNameValue = 'CameraName'
 $clsidKey = 'HKLM:\SOFTWARE\Classes\CLSID\{A3F1C2D4-7B6E-4F09-8C2A-51D9E4B7F063}'
 $logDir = Join-Path $env:ProgramData 'AndroidWebcam'
 $log = Join-Path $logDir 'uninstall-win11.log'
@@ -58,7 +60,13 @@ function Get-CameraNames {
     return @($task.Result | ForEach-Object { $_.Name })
 }
 
-function Test-CameraPresent { return [bool](@(Get-CameraNames) | Where-Object { $_ -like "$cameraName*" }) }
+function Test-CameraPresent { return [bool](@(Get-CameraNames) | Where-Object { $_ -like "$cameraPrefix*" }) }
+
+# Camera name written by install-win11.ps1: "Webcam Android" or "Webcam Android (<phone model>)".
+function Get-StoredCameraName {
+    try { return [string](Get-ItemProperty -Path $cameraRegKey -Name $cameraNameValue -ErrorAction Stop).$cameraNameValue }
+    catch { return '' }
+}
 
 function Invoke-Tool([string]$exe, [string]$arguments) {
     $output = & cmd.exe /c "`"$exe`" $arguments 2>&1"
@@ -109,7 +117,11 @@ try {
     $tool = if (Test-Path -LiteralPath $installedTool) { $installedTool } elseif (Test-Path -LiteralPath $fallbackTool) { $fallbackTool } else { $null }
     $registered = Test-Path $clsidKey
     $present = Test-CameraPresent
-    Write-Log ("State: CLSID registered: {0}; camera listed: {1}; tool: {2}" -f $registered, $present, $(if ($tool) { $tool } else { 'not found' }))
+    $storedName = Get-StoredCameraName
+    # The stored name is the one created by the last install; the bare prefix covers installs made before
+    # the name could carry the phone model.
+    $namesToRemove = @($storedName, $cameraPrefix) | Where-Object { $_ } | Select-Object -Unique
+    Write-Log ("State: CLSID registered: {0}; camera listed: {1}; tool: {2}; stored name: '{3}'" -f $registered, $present, $(if ($tool) { $tool } else { 'not found' }), $storedName)
 
     if (-not $registered -and -not $present -and -not (Test-Path -LiteralPath $InstallDir)) {
         Write-Log 'Nothing to remove.'
@@ -118,7 +130,7 @@ try {
     if ($DryRun) {
         Write-Host ''
         Write-Host 'Dry run: nothing was changed. A real run would:'
-        Write-Host "  1. run: virtual-camera.exe remove  (camera '$cameraName' and the HKLM CLSID)"
+        Write-Host "  1. run: virtual-camera.exe remove (camera: $($namesToRemove -join ', '); removes the camera and the HKLM CLSID)"
         Write-Host "  2. delete the CLSID key if it is still there"
         Write-Host "  3. delete webcam-source.dll and virtual-camera.exe from $InstallDir (and the folder if empty)"
         exit 0
@@ -128,16 +140,21 @@ try {
     }
 
     if ($tool) {
-        Write-Log "--- virtual-camera.exe remove"
-        $result = Invoke-Tool $tool 'remove'
-        Write-Log $result.Output
-        # remove fails if the camera was already gone; the cleanup below is idempotent, so carry on.
-        if ($result.ExitCode -ne 0) { Write-Log "remove exited with $($result.ExitCode); continuing with the cleanup." }
+        foreach ($name in $namesToRemove) {
+            Write-Log "--- virtual-camera.exe remove `"$name`""
+            $result = Invoke-Tool $tool "remove `"$name`""
+            Write-Log $result.Output
+            # remove fails if that name's camera was already gone; try the next candidate and carry on with
+            # the idempotent cleanup below.
+            if (-not (Test-CameraPresent)) { break }
+        }
+        if (Test-CameraPresent) { Write-Log 'The camera is still listed after remove; continuing with the cleanup.' }
     }
     if (Test-Path $clsidKey) {
         Remove-Item -Recurse -Force $clsidKey
         Write-Log 'Removed the CLSID registration.'
     }
+    try { Remove-ItemProperty -Path $cameraRegKey -Name $cameraNameValue -ErrorAction Stop } catch { }
     foreach ($file in $installedDll, "$installedDll.bak", $installedTool) { Remove-Installed $file }
     if ((Test-Path -LiteralPath $InstallDir) -and -not (Get-ChildItem -LiteralPath $InstallDir -Force)) {
         Remove-Item -LiteralPath $InstallDir -Force
@@ -146,7 +163,7 @@ try {
     if (Test-Path $clsidKey) { throw 'The CLSID registration is still present.' }
     $deadline = (Get-Date).AddSeconds(15)
     while ((Test-CameraPresent) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
-    if (Test-CameraPresent) { throw "'$cameraName' is still listed as a camera." }
+    if (Test-CameraPresent) { throw "A '$cameraPrefix' camera is still listed." }
 
     Write-Log 'Uninstalled.'
     exit 0

@@ -39,7 +39,7 @@ broadly tested. Read [Status](#status) before relying on it.
    and has a build-provenance attestation, `gh attestation verify <file> --repo leolima77/android-webcam`.)
 3. **One-time phone setup:** turn on Developer options (Settings, About phone, tap "Build number" 7 times), then turn on
    **USB debugging**. Connect the cable and tap **Allow** on the phone's prompt.
-4. Open the Webcam Android app on the phone. In any Windows app, choose the camera **Webcam Android**.
+4. Open the Webcam Android app on the phone. In any Windows app, choose the camera **Webcam Android** (named **Webcam Android (<phone model>)** when the phone was connected during setup and its model could be read).
 
 The installer also sets up a small hidden helper that recreates the `adb` connection each time you sign in and each time
 you plug the phone in. To uninstall: Windows Settings, Installed apps, Webcam Android.

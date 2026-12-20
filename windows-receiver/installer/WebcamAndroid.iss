@@ -69,6 +69,11 @@ Source: "{#BuildDir}\webcam-source.dll"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#BuildDir}\virtual-camera.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\install-win11.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "helper-control.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+; Extracted to {tmp} in ssInstall so install-win11.ps1 can read the phone model with the bundled adb before
+; Setup copies the files to {app}. They are installed to {app} by the entries below.
+Source: "{#AdbDir}\adb.exe"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#AdbDir}\AdbWinApi.dll"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#AdbDir}\AdbWinUsbApi.dll"; DestDir: "{tmp}"; Flags: dontcopy
 ; Installed by Setup.
 Source: "..\uninstall-win11.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "helper-control.ps1"; DestDir: "{app}"; Flags: ignoreversion
@@ -115,11 +120,15 @@ begin
   ExtractTemporaryFile('virtual-camera.exe');
   ExtractTemporaryFile('install-win11.ps1');
   ExtractTemporaryFile('helper-control.ps1');
+  ExtractTemporaryFile('adb.exe');
+  ExtractTemporaryFile('AdbWinApi.dll');
+  ExtractTemporaryFile('AdbWinUsbApi.dll');
 
   { An older copy may hold adb.exe open (the helper or an adb server it started from this folder). }
   RunScript(Tmp + '\helper-control.ps1', '-InstallDir "' + Dir + '"', Code);
 
-  if (not RunScript(Tmp + '\install-win11.ps1', '-SourceDir "' + Tmp + '" -InstallDir "' + Dir + '"', Code)) or (Code <> 0) then
+  { -AdbDir: the script uses the bundled adb to name the camera after the connected phone's model. }
+  if (not RunScript(Tmp + '\install-win11.ps1', '-SourceDir "' + Tmp + '" -InstallDir "' + Dir + '" -AdbDir "' + Tmp + '"', Code)) or (Code <> 0) then
   begin
     SuppressibleMsgBox('The camera could not be installed, and what was done has been undone.' + #13#10 + #13#10 +
       'Close apps that use the camera (Camera, Teams, Zoom, browsers) and run Setup again.' + #13#10 +

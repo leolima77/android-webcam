@@ -1,8 +1,11 @@
 ﻿// Windows 11 registration for the Android webcam source: a system-lifetime software camera
 // created with MFCreateVirtualCamera. Not used on Windows 10 (that path is the PnP package in install.ps1).
 // Usage (elevated, Windows 11 22000 or later):
-//   virtual-camera.exe install "<absolute path to webcam-source.dll>"
-//   virtual-camera.exe remove
+//   virtual-camera.exe install "<absolute path to webcam-source.dll>" [camera name]
+//   virtual-camera.exe remove [camera name]
+// The camera name defaults to "Webcam Android". Windows appends "Windows Virtual Camera" to the
+// name it shows in apps. MFCreateVirtualCamera keys the camera by its parameters, including the name,
+// so a different name is a different camera: remove the old name before installing a new one.
 
 #include <windows.h>
 #include <mfapi.h>
@@ -21,7 +24,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 
-constexpr wchar_t friendlyName[] = L"Webcam Android";
+constexpr wchar_t defaultName[] = L"Webcam Android";
 constexpr wchar_t sourceId[] = L"{A3F1C2D4-7B6E-4F09-8C2A-51D9E4B7F063}";
 constexpr wchar_t clsidKey[] = L"SOFTWARE\\Classes\\CLSID\\{A3F1C2D4-7B6E-4F09-8C2A-51D9E4B7F063}";
 
@@ -55,11 +58,11 @@ CreateVirtualCameraFn loadCreateFunction() {
     return reinterpret_cast<CreateVirtualCameraFn>(function);
 }
 
-ComPtr<IMFVirtualCamera> openCamera(CreateVirtualCameraFn create) {
+ComPtr<IMFVirtualCamera> openCamera(CreateVirtualCameraFn create, const std::wstring& name) {
     const GUID categories[] = {KSCATEGORY_VIDEO_CAMERA, KSCATEGORY_VIDEO, KSCATEGORY_CAPTURE};
     ComPtr<IMFVirtualCamera> camera;
     check(create(MFVirtualCameraType_SoftwareCameraSource, MFVirtualCameraLifetime_System,
-                 MFVirtualCameraAccess_AllUsers, friendlyName, sourceId, categories,
+                 MFVirtualCameraAccess_AllUsers, name.c_str(), sourceId, categories,
                  static_cast<ULONG>(std::size(categories)), &camera),
           "MFCreateVirtualCamera");
     return camera;
@@ -81,30 +84,30 @@ void registerSource(const std::wstring& dllPath) {
     if (setPath != ERROR_SUCCESS || setModel != ERROR_SUCCESS) throw std::runtime_error("Cannot write the CLSID registration.");
 }
 
-void install(const std::wstring& dllPath) {
+void install(const std::wstring& dllPath, const std::wstring& name) {
     if (GetFileAttributesW(dllPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
         throw std::runtime_error("The DLL path does not exist.");
     }
     const auto create = loadCreateFunction();
     registerSource(dllPath);
     check(MFStartup(MF_VERSION), "MFStartup");
-    ComPtr<IMFVirtualCamera> camera = openCamera(create);
+    ComPtr<IMFVirtualCamera> camera = openCamera(create, name);
     check(camera->Start(nullptr), "IMFVirtualCamera::Start");
     MFShutdown();
-    std::printf("Installed \"%ls\" as a system camera.\n", friendlyName);
+    std::printf("Installed \"%ls\" as a system camera.\n", name.c_str());
 }
 
-void remove() {
+void remove(const std::wstring& name) {
     const auto create = loadCreateFunction();
     check(MFStartup(MF_VERSION), "MFStartup");
-    ComPtr<IMFVirtualCamera> camera = openCamera(create);
+    ComPtr<IMFVirtualCamera> camera = openCamera(create, name);
     check(camera->Remove(), "IMFVirtualCamera::Remove");
     MFShutdown();
     const LSTATUS deleted = RegDeleteTreeW(HKEY_LOCAL_MACHINE, clsidKey);
     if (deleted != ERROR_SUCCESS && deleted != ERROR_FILE_NOT_FOUND) {
         throw std::runtime_error("Cannot delete the CLSID registration.");
     }
-    std::printf("Removed \"%ls\".\n", friendlyName);
+    std::printf("Removed \"%ls\".\n", name.c_str());
 }
 
 }  // namespace
@@ -115,10 +118,16 @@ int wmain(int argc, wchar_t** argv) {
         requireElevation();
         check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
         int result = 0;
-        if (command == L"install" && argc == 3) install(argv[2]);
-        else if (command == L"remove" && argc == 2) remove();
-        else {
-            std::fprintf(stderr, "Usage: virtual-camera.exe install <dll path> | remove\n");
+        std::wstring name = defaultName;
+        if (command == L"install" && (argc == 3 || argc == 4)) {
+            if (argc == 4) name = argv[3];
+            if (name.empty()) throw std::runtime_error("The camera name cannot be empty.");
+            install(argv[2], name);
+        } else if (command == L"remove" && (argc == 2 || argc == 3)) {
+            if (argc == 3) name = argv[2];
+            remove(name);
+        } else {
+            std::fprintf(stderr, "Usage: virtual-camera.exe install <dll path> [camera name] | remove [camera name]\n");
             result = 2;
         }
         CoUninitialize();

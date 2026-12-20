@@ -35,7 +35,10 @@ carries it over USB. A receiver decodes it: on Windows 11 a COM media source loa
 - **The DLL runs in session 0** inside a service: no console, no UI, no adb calls, and a crash there takes the camera down for
   every app.
 - **`adb`:** never run `adb kill-server`, and do not call an `adb` of a different version than the running server (the client
-  would restart that server). `adb forward` is lost when the cable is unplugged or the server restarts.
+  would restart that server). The only exception is the installer's phone-model probe (`Get-PhoneModel` in
+  `install-win11.ps1`): when no server was listening before it ran, it stops the server it just started from its
+  temporary adb copy so nothing keeps using that copy. `adb forward` is lost when the cable is unplugged or the server
+  restarts.
 - **The GPU decoder is validated on Intel only.** Auto mode uses software on other vendors on purpose; do not relax it without
   `chroma-check.exe` passing on that vendor's hardware.
 - **Line endings.** The repo stores LF; Windows working trees are CRLF (`core.autocrlf=true`). In Git Bash, `sed -i` strips CRs

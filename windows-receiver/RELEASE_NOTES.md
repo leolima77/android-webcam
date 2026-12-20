@@ -4,7 +4,8 @@ Use your Android phone as a USB webcam on Windows 11, and install the matching A
 
 This release has two downloads:
 
-- `WebcamAndroid-Setup-{{VERSION}}.exe` - the Windows 11 installer (camera "Webcam Android").
+- `WebcamAndroid-Setup-{{VERSION}}.exe` - the Windows 11 installer (camera "Webcam Android", or
+  "Webcam Android (<phone model>)" when the phone was connected during setup).
 - `WebcamAndroid-{{VERSION}}.apk` - the Android app, signed with the project's release key.
 
 ## Windows 11 (build 22000 or later, 64-bit)
@@ -14,7 +15,8 @@ This release has two downloads:
    choose **More info**, then **Run anyway**.
 2. On the phone: install and open the Android app (below). One time only, enable Developer options and
    **USB debugging**, connect the USB cable and tap **Allow** on the phone's prompt.
-3. In any app, choose the camera **Webcam Android**.
+3. In any app, choose the camera **Webcam Android** (or **Webcam Android (<phone model>)** when the
+   phone was connected during setup; Windows appends "Windows Virtual Camera" to the name it shows).
 
 To uninstall: Windows Settings, Installed apps, Webcam Android.
 
