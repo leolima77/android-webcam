@@ -204,8 +204,12 @@ jobs:
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
           [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager || true)"
           [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ] || { echo "::error::sdkmanager not found."; exit 1; }
+          # sdkmanager exits as soon as it has what it needs; "yes" then dies with SIGPIPE (141), which pipefail
+          # would turn into a failed step. The exit code that matters is sdkmanager's.
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           yes | "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          set -o pipefail
           echo "Android SDK: $(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
 
       - name: Decode the signing keystore
