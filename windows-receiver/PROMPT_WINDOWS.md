@@ -1,6 +1,6 @@
-# Handoff para o Windows 11: webcam Android
+# Handoff para Windows 10 e 11: webcam Android
 
-Cole este documento numa sessão de assistente de código (ex.: Claude Code) rodando **dentro do Windows 11**, dentro da pasta `windows-receiver/`. Ele é autocontido: contém o que já foi feito, o que falta e as regras de trabalho.
+Use este documento dentro de `windows-receiver/`, no Windows. Consulte também o [plano de integração](PLAN.md) para os critérios de validação de cada versão.
 
 ---
 
@@ -43,26 +43,27 @@ Neste Windows, o alvo é a parte **receptor + câmera virtual**. O celular já t
 
 ## 3. Contexto do ambiente
 - Este Windows é um **Boot Camp** de um MacBook (partição de 310 GB). O macOS e o Windows não rodam ao mesmo tempo.
-- Não há Git neste projeto ainda. Não faça commit sem pedir.
+- Não faça commit sem pedir.
 - Não existe Xcode no Mac, nem há previsão de instalar. Isso não afeta o Windows.
 - O usuário tem conta Apple Developer e conta Google Play. Para Windows, a decisão de certificado de assinatura de código **ainda não foi tomada**. Não assuma que existe.
 
 ## 4. Decisões já tomadas (não reabra)
-- **Windows 11 (build 22000+) é o único alvo.** Windows 10 fica fora do escopo deste ciclo.
+- **Alvos iniciais x64:** Windows 10 22H2 (build 19045) e Windows 11 (build 22000 ou superior).
 - **C++** para a parte COM e Media Foundation. Não use C# para a câmera virtual.
-- **Câmera virtual via `MFCreateVirtualCamera`** (Media Foundation, user-mode, sem driver de terceiros). Não use DirectShow.
+- **Windows 11:** câmera virtual via `MFCreateVirtualCamera`, sem pacote de driver do projeto.
+- **Windows 10:** Camera Frame Server Custom Media Source, com stub UMDF próprio e dispositivo PnP. As duas versões compartilham a fonte COM. Não implemente filtro DirectShow.
 - **Sem OBS** no caminho do Windows.
 - Não toque em `app/` nem em `mac-receiver/`. Trabalhe só em `windows-receiver/`.
 
 ## 5. O que precisa ser feito no Windows
 
 ### Fase 0: ambiente (começar aqui)
-- `winver`: confirme build 22000 ou superior. Se for Windows 10, pare e me avise.
+- Confirme versão, build e arquitetura do Windows. Para o Windows 10, valide primeiro na build 19045 x64.
 - `adb version`: se não existir, instale o Android platform-tools e coloque no PATH.
-- `adb devices`: o celular precisa aparecer como `device`. Se aparecer `unauthorized`, peça para o usuário aceitar a depuração USB no celular. Se não aparecer, o driver USB da Xiaomi está faltando.
+- `adb devices`: o celular precisa aparecer como `device`. Se aparecer `unauthorized`, peça ao usuário para aceitar a depuração USB. Se a lista estiver vazia, verifique cabo de dados, depuração USB e enumeração no Windows antes de concluir que falta um driver.
 - Espaço livre: `Get-PSDrive C | Select-Object Used,Free`.
-- Ferramentas de build: confirme se o Visual Studio Build Tools (carga C++) ou CMake + MSVC estão instalados. Se não, **avise antes de baixar**, porque é um download grande.
-- Com o app Android aberto e a transmissão ativa, rode `adb forward tcp:9000 tcp:9000`.
+- Ferramentas de build: confirme MSVC x64 e Windows SDK compatível com a API de câmera virtual. Para o stub UMDF, verifique também o WDK de build correspondente ao SDK. **Peça autorização antes de baixar componentes grandes.**
+- Com o app Android aberto e a transmissão ativa, rode `adb forward tcp:9000 tcp:9000` e confirme o handshake `WCM1`.
 - **Pare aqui e reporte** a versão do Windows, o status do adb e o espaço livre.
 
 ### Fase 1: receptor decodificador (sem câmera virtual)
@@ -72,19 +73,20 @@ Neste Windows, o alvo é a parte **receptor + câmera virtual**. O celular já t
 - Critério: a janela mostra o vídeo do celular com resolução e fps corretos.
 
 ### Fase 2: fonte de mídia COM
-- DLL que implementa `IMFMediaSource`, `IMFMediaStream` e `IMFMediaEventGenerator`. Entrega NV12 ao pipeline, com resolução e fps do stream recebido.
-- Registre a CLSID da fonte. Descubra e me informe se `HKCU` basta ou se precisa de `HKLM` (administrador).
+- DLL comum que implementa `IMFMediaSource`, `IMFMediaSourceEx`, `IMFMediaStream`, `IMFMediaEventGenerator` e `IKsControl`. Comece com NV12 em formato fixo e quadros sintéticos.
+- Registre a CLSID em escopo de máquina pelo mecanismo de cada versão e confirme que o Frame Server consegue ativá-la como serviço. Faça a prova com quadros sintéticos no Windows 10 antes de integrar a fonte com o stream Android.
 
 ### Fase 3: câmera virtual
-- `MFCreateVirtualCamera(MFVirtualCameraType_SoftwareCameraSource, MFVirtualCameraLifetime_System, MFVirtualCameraAccess_AllUsers, "Webcam Android", "{CLSID}", ...)`.
+- Windows 11: `MFCreateVirtualCamera(MFVirtualCameraType_SoftwareCameraSource, MFVirtualCameraLifetime_System, MFVirtualCameraAccess_AllUsers, "Webcam Android", "{CLSID}", ...)`.
+- Windows 10: instale o dispositivo PnP com o pacote UMDF e o INF que define `CustomCaptureSourceClsid`. Valide a assinatura e a instalação de acordo com a Fase 4.
 - Confirme que aparece no Gerenciador de Dispositivos e no app Câmera do Windows.
 - Confirme o navegador e Teams/Zoom.
 - Se `E_ACCESSDENIED`: verifique `Configurações > Privacidade e segurança > Câmera`. Me conte o texto exato do erro.
 
 ### Fase 4: instalador
-- `install.ps1`: registra a DLL, cria a câmera virtual e verifica o adb. Pede UAC uma vez.
-- `uninstall.ps1` simétrico.
-- Não assine nada sem perguntar. A assinatura de código depende de decisão do usuário.
+- `install.ps1`: detecta o alvo, registra a câmera pela API do Windows 11 ou instala o pacote PnP do Windows 10 e verifica o adb. Pede UAC uma vez.
+- `uninstall.ps1` simétrico, com remoção limitada aos componentes do produto.
+- Não assine nada sem perguntar. No Windows 10, planeje certificação HLK/WHCP para distribuição do pacote do Frame Server. Confirme a rota de assinatura antes de instalar o protótipo.
 
 ## 6. Regras de trabalho
 - Não execute comandos destrutivos (formatar, apagar partições, alterar boot, desligar proteção do sistema).
@@ -96,7 +98,7 @@ Neste Windows, o alvo é a parte **receptor + câmera virtual**. O celular já t
 
 ## 7. Limites que o usuário precisa saber
 - Não existe ainda pareamento sem depuração USB. Para o Windows, isso significa que o usuário precisa ativar depuração USB no celular.
-- A instalação na máquina de outras pessoas precisa de assinatura de código, senão o SmartScreen avisa. Isso depende de decisão do usuário.
-- Este handoff foi escrito no Mac. Nada de Windows foi compilado nem testado.
+- A assinatura do instalador e o catálogo assinado do pacote UMDF são decisões distintas. O pacote do Windows 10 precisa atender aos requisitos de assinatura de drivers do Windows.
+- O suporte a cada versão será confirmado pelos testes do [plano de integração](PLAN.md).
 
 Comece pela **Fase 0** e pare para reportar.
