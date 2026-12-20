@@ -5,9 +5,10 @@ Self-contained brief for an AI coding agent working **on the Windows 11 test mac
 ## Situation
 
 - **Machine:** Windows 11 25H2 (build 26200), Intel Core i7-1355U / Iris Xe, MSVC 14.44 and the Windows SDK installed, `adb` available. It is the owner's work machine: do not break what already works there.
-- **Phone:** POCO F4 over USB (`adb`, serial `59efd6f6`), Android app installed and streaming. It serves **one TCP client at a time**. Wake it if it sleeps; `adb` cannot wake MIUI.
-- **Repo:** `https://github.com/leolima77/android-webcam`, branch `feat/windows-receiver` (tip when this brief was written: `55e40d8`). Never touch `main`; never force-push.
-- **No Mac access.** No Android SDK/JDK and no Xcode on this machine. The Android release APK and the 16:9 preset fix are done separately on the Mac (item 5 and part of item 6 below).
+- **Phone:** POCO F4 over USB (`adb`, one device attached; find its serial with `adb devices`), Android app installed and streaming. It serves **one TCP client at a time**. Wake it if it sleeps; `adb` cannot wake MIUI.
+- **Repo:** `https://github.com/leolima77/android-webcam`, branch `feat/windows-receiver` (work from its current tip). Never touch `main`; never force-push.
+- **No Mac access.** No Android SDK/JDK and no Xcode on this machine. The Android release APK and the 16:9 preset fix are done separately on the Mac (item 5 and part of item 6 below). **Unverified dependency:** whether that Mac has Android Studio or a JDK is not known (it has no Xcode). If it has neither, the signed APK blocks the "install the app on the phone" half of the goal; say so in the report.
+- **Windows 10** is out of scope for this brief, but the owner's decision is that it must end up working (see `docs/reference-project-review-prompt.md`). Record it as deferred, not dropped.
 - Everything in the repo (docs, comments, UI) is in English now. Keep it in English.
 
 ## Read first, in this order
@@ -45,11 +46,15 @@ No OBS, no command line, no compiler, no separate scripts.
 
 `receiver.cpp` `deliverTexture` copies the decoded D3D11 texture to a staging texture and assumes the chroma plane is at `RowPitch * texture height`. That was confirmed only on the Intel driver. On AMD/NVIDIA it can produce corrupt chroma **with no error and therefore no fallback** (`ENGINEERING_NOTES.md`, section 4).
 
-Required for this release, lowest-risk option first:
-- Default to **software decoding on non-Intel adapters**. Detect the adapter vendor with DXGI; keep the existing overrides (`WEBCAM_DECODER` environment variable and `HKLM\SOFTWARE\AndroidWebcam\Decoder` = `auto|software|hardware`). On Intel keep `auto` (GPU as today).
-- Alternatively compute the chroma plane correctly for any texture layout, **and** extend `source-selftest` to fail when chroma is misplaced (e.g. encode a known colour and check the NV12 bytes).
-- Re-run `build\camera-client.exe 40` and `build\latency-probe.exe 300` before and after; GPU use on Intel must not regress (about 6% of a core on the Frame Server).
-- State clearly in the report and release notes that AMD/NVIDIA were not tested here.
+**Already implemented and tested before this brief (verify it, do not redo it):**
+- `receiver.cpp`: in `auto` mode the GPU path is used only when the adapter behind the D3D11 device that feeds the decoder is Intel (PCI vendor `0x8086`, read from that device, so a hybrid Intel + NVIDIA laptop is judged by the adapter actually used). Any other vendor falls back to software with a log line. `WEBCAM_DECODER=hardware` (or `Decoder=hardware` in HKLM) still forces the GPU on any adapter. `WEBCAM_TEST_VENDOR=<hex>` fakes the vendor for tests only.
+- Tested here: Intel `auto` → GPU; simulated AMD (`WEBCAM_TEST_VENDOR=1002`) `auto` → software; simulated AMD with `hardware` → GPU; `software` → software.
+- `windows-receiver/tools/chroma-check.cpp` (built by `build.cmd`): encodes a 1280×720 picture with known colours, decodes it in software and on the GPU through the real receiver and compares. Intel Iris Xe result: identical (max difference 0). Negative control: with the chroma offset deliberately wrong (+16 rows) it fails (chroma difference 219). **Limit:** this Intel driver does not pad the texture (texture 1280×720, row pitch 1280, measured), so the padded-height case is not exercised here, and a pass says nothing about other adapters.
+
+What is left for you in item 2:
+- Run `build\chroma-check.exe` and the `source-selftest`, and re-run `build\camera-client.exe 40` and `build\latency-probe.exe 300` with the installed build; GPU use on Intel must not regress (about 6% of a core on the Frame Server).
+- Do not remove the vendor gate on the strength of a passing chroma check. It can be relaxed for a vendor only after `chroma-check.exe` passes on real hardware of that vendor.
+- State clearly in the report and release notes that AMD/NVIDIA were not tested, and that software decoding costs about 150% of a core at a 4000×2250 phone stream (the bounded queue keeps the delay low, but the frame rate may drop).
 
 ## Item 3: single installer EXE
 
@@ -60,7 +65,7 @@ The current scripts are the behavioural spec. The EXE (plus helper exe if needed
 - Be **idempotent on upgrade**: identical files are skipped; a different DLL is backed up, Frame Server stopped with retries and confirmed `Stopped`, then replaced; on failure restore the backup or, for a failed fresh install, remove the camera, the HKLM CLSID, the scheduled tasks and the files.
 - **Exercise the fresh-install rollback for real** (force a failure) — it never ran, only the upgrade rollback did by accident.
 - **Uninstall** removes the camera, the HKLM CLSID, the installed files, the tasks, shortcuts and helper processes; it must also succeed when the camera is already gone.
-- Not require PowerShell execution-policy changes, Python, OBS, a compiler or any user-run script.
+- Not change the machine's PowerShell execution policy, and not require Python, OBS, a compiler or any user-run script. **Reuse the existing PowerShell scripts instead of porting them to Pascal:** the installer may embed `install-win11.ps1` / `uninstall-win11.ps1` and run them as a child process with `powershell -NoProfile -ExecutionPolicy Bypass -File ...` (the bypass is per process). Their exit code decides success or rollback. Their backup, retry and rollback logic is already tested; keep it in one place.
 - Log to `%ProgramData%\AndroidWebcam\`. Support silent install/uninstall switches (Inno Setup gives `/VERYSILENT`) for your own test cycles.
 - Name "Webcam Android", version `0.1.0`.
 
@@ -72,15 +77,28 @@ Make the EXE the primary install path in `README.md`; keep the PS1 scripts docum
 
 ## Item 4: automatic `adb forward` by default
 
-Today recovery is optional and manual: `install-adb-forward-task.ps1` reacts to the phone being unplugged but **not to the first connection after a reboot**; `connect-webcam.cmd` is manual. Make it automatic in the installer:
-- Install per-user scheduled task(s) and/or a small logon helper (no visible console, no polling busy loop) that: at logon, ensure the adb server is running and, if the phone is present, create `forward tcp:9000 tcp:9000`; on phone removal event, wait for the device and recreate the forward; recover after the adb server is restarted. Never run `adb kill-server`; start the server only if it is not running.
-- Use the **bundled adb's absolute path** (the user may have no adb on PATH). Handle zero or several devices with a clear message (target the phone serial or the only device).
-- The installer also creates the forward immediately if the phone is connected. The uninstaller removes the tasks and stops the helper.
-- Test: reboot (ask the owner first), first plug after boot, unplug/replug, adb server killed by hand then phone replug, and an `unauthorized` phone.
+Today recovery is optional and manual: `install-adb-forward-task.ps1` reacts to the phone being unplugged but **not to the first connection after a reboot** (no trigger fires when the phone is plugged in later); `connect-webcam.cmd` is manual.
+
+**Already written and tested before this brief:** `windows-receiver/adb-forward-helper.ps1`. A single hidden helper replaces the event-based task: it blocks inside `adb wait-for-device`, creates `forward tcp:9000 tcp:9000`, blocks inside `adb wait-for-disconnect`, and starts over. No polling, so it also covers "first plug after boot". Tested here: `-Once` recreates a removed forward and is idempotent; the loop idles at ~0 CPU; a second copy exits at once (named mutex); stopping the helper leaves the forward in place.
+
+**adb selection rule (important):** an adb *client* of a different version than the running adb *server* makes the client kill and restart that server, which would break Android Studio or any other tool the user has open. So the helper:
+1. if a server already listens on 5037, uses **the same `adb.exe` that started it** (found from the process); if that path cannot be read it does nothing and logs why;
+2. only when no server is running does it use the **bundled adb** (`-BundledAdb`), which starts one;
+3. never runs `adb kill-server`, directly or implicitly. A separate private adb port was considered and rejected: USB access is exclusive per adb server, so a second server may not see a phone the first one holds. Verify this claim before relying on it elsewhere.
+
+What is left for you:
+- Install it per user without relying on the elevated installer's identity: **default to one `HKLM\Software\Microsoft\Windows\CurrentVersion\Run` value** that starts `powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File <install dir>\adb-forward-helper.ps1 -BundledAdb <install dir>\adb.exe` (runs for every user, non-elevated, no scheduled-task identity problems when a standard user elevates with another administrator's credentials). `-ExecutionPolicy Bypass` applies to that one process and does not change the machine policy. The owner has not confirmed this choice; if you prefer a per-user scheduled task, use Inno Setup's `runasoriginaluser` and justify it. Remove the old `AndroidWebcam-AdbForward` task if present.
+- Start it right after install for the current user, and make the uninstaller stop it **and its `adb.exe wait-for-disconnect` child** (stopping only the PowerShell process leaves that child running, observed). Never stop the adb server itself.
+- Choose the helper's hidden-launch method so no console window flashes at logon (verify with a reboot).
+- Test: reboot (ask the owner first), first plug after boot, unplug/replug, a different-version adb already running on 5037 (it must survive), adb server stopped by hand then phone replug, an `unauthorized` phone, two devices attached (message, no crash), and a standard user elevating with another account.
 
 ## Item 1: validation matrix (baseline now, final after the EXE)
 
-Record a table: app/tool, what was done, duration, result, evidence (trace log lines, `camera-client` output, what was on screen). "Validated" means you saw it and recorded it; anything else is INFERRED/UNKNOWN.
+Record a table: app/tool, what was done, duration, result, evidence (trace log lines, `camera-client` output). "Validated" means it was observed and recorded; anything else is INFERRED/UNKNOWN.
+
+**An agent cannot see a picture inside Teams, Zoom or a browser.** Split every row into two columns:
+- *Agent-verified:* `build\camera-client.exe <seconds> --save <file>.bmp` (new) saves a real frame as seen through the Windows camera stack; the delivery rate, sample age and the System log (no `Application Error` on `svchost.exe_FrameServer`, no event 7034) are evidence. Look at the saved frame yourself if you can open images; otherwise ask the owner. Delete saved frames afterwards: they may contain the owner's face or room.
+- *Owner-confirmed:* for Camera, Teams, Zoom and the browser, prepare a short script for the owner ("open app, choose Webcam Android, tell me: picture visible yes/no, colours right yes/no") and mark each row `OWNER-CONFIRMED` only after the owner answers. Until then the row is `UNKNOWN`. Do not write "validated" for an app whose picture nobody looked at.
 
 - Apps: Windows Camera, Microsoft Teams, Zoom, a browser (Edge or Chrome) on a camera test page.
 - Sessions: first open; close and reopen the camera 5 times; switch between apps; phone unplugged/replugged while an app holds the camera; app opened with no phone (must show the placeholder, not crash); after a reboot.
