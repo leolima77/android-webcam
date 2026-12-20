@@ -103,6 +103,41 @@ std::string guidText(const GUID& g) {
     return text;
 }
 
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
+// Sleeps until a time point with sub-millisecond accuracy. std::this_thread::sleep_until follows the
+// system timer, which ticks every ~15.6 ms by default: a 33 ms frame period then comes out as 31 or
+// 47 ms and the video judders even though the average is 30 fps. A high-resolution waitable timer
+// (Windows 10 1803+) does not have that problem; where it is unavailable this falls back to sleep_until.
+class PacingTimer {
+public:
+    PacingTimer() { timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS); }
+    ~PacingTimer() { if (timer_) CloseHandle(timer_); }
+    PacingTimer(const PacingTimer&) = delete;
+    PacingTimer& operator=(const PacingTimer&) = delete;
+
+    void sleepUntil(steady_clock::time_point when) {
+        const auto remaining = when - steady_clock::now();
+        if (remaining <= steady_clock::duration::zero()) return;
+        if (timer_) {
+            LARGE_INTEGER due;
+            due.QuadPart = -duration_cast<nanoseconds>(remaining).count() / 100;  // negative = relative, 100 ns units
+            if (SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)) {
+                WaitForSingleObject(timer_, INFINITE);
+                return;
+            }
+        }
+        std::this_thread::sleep_until(when);
+    }
+
+    bool highResolution() const { return timer_ != nullptr; }
+
+private:
+    HANDLE timer_ = nullptr;
+};
+
 using Nv12Buffer = std::vector<uint8_t>;
 
 HRESULT makeNv12Type(IMFMediaType** result) {
@@ -396,6 +431,8 @@ private:
 
     void run(std::stop_token stop) {
         const auto period = nanoseconds(1'000'000'000LL / kFps);
+        PacingTimer pacing;
+        trace(pacing.highResolution() ? "Stream.pacing: high-resolution timer" : "Stream.pacing: system timer (coarse)");
         auto next = steady_clock::now();
         uint64_t index = 0;
         while (!stop.stop_requested()) {
@@ -439,7 +476,7 @@ private:
             next += period;
             const auto now = steady_clock::now();
             if (next < now) next = now;
-            std::this_thread::sleep_until(next);
+            pacing.sleepUntil(next);
         }
     }
 
