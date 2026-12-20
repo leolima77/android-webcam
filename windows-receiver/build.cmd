@@ -22,5 +22,13 @@ if not exist build mkdir build || exit /b 1
 cl /nologo /std:c++20 /utf-8 /EHsc /W4 /WX /O2 /DUNICODE /D_UNICODE ^
     /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /Fobuild\ ^
     receiver.cpp preview.cpp /Febuild\webcam-android.exe ^
-    /link mfplat.lib mfuuid.lib wmcodecdspuuid.lib ole32.lib ws2_32.lib user32.lib gdi32.lib
+    /link mfplat.lib mfuuid.lib wmcodecdspuuid.lib ole32.lib ws2_32.lib user32.lib gdi32.lib || exit /b 1
+cl /nologo /std:c++20 /utf-8 /EHsc /W4 /WX /O2 /DUNICODE /D_UNICODE ^
+    /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /Fobuild\ ^
+    /LD source\camera_source.cpp receiver.cpp /Febuild\webcam-source.dll ^
+    /link /DEF:source\camera_source.def mf.lib mfplat.lib mfuuid.lib mfsensorgroup.lib wmcodecdspuuid.lib ole32.lib ws2_32.lib || exit /b 1
+cl /nologo /std:c++20 /utf-8 /EHsc /W4 /WX /O2 /DUNICODE /D_UNICODE ^
+    /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /Fobuild\ ^
+    source\selftest.cpp /Febuild\source-selftest.exe ^
+    /link mf.lib mfplat.lib mfuuid.lib ole32.lib || exit /b 1
 exit /b %errorlevel%

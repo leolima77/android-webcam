@@ -1,0 +1,4 @@
+LIBRARY webcam-source
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE
