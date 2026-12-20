@@ -8,6 +8,7 @@ Self-contained brief for an AI coding agent working **on the Windows 11 test mac
 - **Phone:** POCO F4 over USB (`adb`, one device attached; find its serial with `adb devices`), Android app installed and streaming. It serves **one TCP client at a time**. Wake it if it sleeps; `adb` cannot wake MIUI.
 - **Repo:** `https://github.com/leolima77/android-webcam`, branch `feat/windows-receiver` (work from its current tip). Never touch `main`; never force-push.
 - **No Mac access.** No Android SDK/JDK and no Xcode on this machine. The Android release APK and the 16:9 preset fix are done separately on the Mac (item 5 and part of item 6 below). **Unverified dependency:** whether that Mac has Android Studio or a JDK is not known (it has no Xcode). If it has neither, the signed APK blocks the "install the app on the phone" half of the goal; say so in the report.
+- The Mac-side list (APK build, signing, 16:9 presets, a possible 1080p default) is in `docs/mac-session-pending.md`. Do not do those items here.
 - **Windows 10** is out of scope for this brief, but the owner's decision is that it must end up working (see `docs/reference-project-review-prompt.md`). Record it as deferred, not dropped.
 - Everything in the repo (docs, comments, UI) is in English now. Keep it in English.
 
