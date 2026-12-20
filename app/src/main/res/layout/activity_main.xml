@@ -44,7 +44,7 @@
                 android:id="@+id/statusHeadline"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Iniciando"
+                android:text="Starting"
                 android:textAppearance="?attr/textAppearanceTitleSmall"
                 android:textColor="#E6E7EB" />
 
@@ -63,7 +63,7 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
-                android:text="Tentar de novo"
+                android:text="Try again"
                 android:textAppearance="?attr/textAppearanceLabelLarge"
                 android:textColor="#8FC9FF"
                 android:visibility="gone" />
@@ -76,7 +76,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_margin="24dp"
-        android:contentDescription="Ajustes da câmera"
+        android:contentDescription="Camera settings"
         android:src="@drawable/ic_tune"
         app:backgroundTint="#2B2E35"
         app:elevation="0dp"

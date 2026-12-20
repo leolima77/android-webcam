@@ -16,7 +16,7 @@ import android.util.Size
 
 data class CameraOption(val id: String, val label: String)
 
-/** Consulta o que a câmera e o encoder H.264 realmente suportam, em vez de chutar valores. */
+/** Queries what the camera and the H.264 encoder actually support, instead of guessing values. */
 object Capabilities {
 
     private val MIME = MediaFormat.MIMETYPE_VIDEO_AVC
@@ -27,18 +27,18 @@ object Capabilities {
         val manager = context.getSystemService(CameraManager::class.java)
         return manager.cameraIdList.map { id ->
             val facing = when (characteristics(context, id).get(CameraCharacteristics.LENS_FACING)) {
-                CameraCharacteristics.LENS_FACING_FRONT -> "Frontal"
-                CameraCharacteristics.LENS_FACING_BACK -> "Traseira"
-                else -> "Externa"
+                CameraCharacteristics.LENS_FACING_FRONT -> "Front"
+                CameraCharacteristics.LENS_FACING_BACK -> "Back"
+                else -> "External"
             }
             CameraOption(id, "$facing (id $id)")
         }
     }
 
     /**
-     * Resoluções que o sensor entrega ao encoder, da maior para a menor área.
-     * H.264 nível 5.2 aceita no máximo 36 864 macroblocos (16x16) por quadro, ou seja ~9,4 Mpx.
-     * Acima disso o encoder reduz o bitrate sem avisar e a imagem fica borrada.
+     * Resolutions the sensor delivers to the encoder, from largest to smallest area.
+     * H.264 level 5.2 accepts at most 36,864 macroblocks (16x16) per frame, i.e. ~9.4 Mpx.
+     * Above that the encoder silently lowers the bitrate and the image gets blurry.
      */
     fun sizes(context: Context, cameraId: String): List<Size> {
         val encoder = encoderCaps() ?: return emptyList()
@@ -59,7 +59,7 @@ object Capabilities {
         }
     }
 
-    /** Faixa de AE exata (fps,fps) quando existe; senão a que contém o fps com maior mínimo. */
+    /** Exact AE range (fps,fps) when it exists; otherwise the one containing the fps with the highest minimum. */
     fun fpsRange(context: Context, cameraId: String, fps: Int): Range<Int>? {
         val ranges = aeFpsRanges(context, cameraId)
         return ranges.firstOrNull { it.lower == fps && it.upper == fps }
@@ -72,22 +72,22 @@ object Capabilities {
         return range.lower..range.upper
     }
 
-    /** Zoom digital (crop no sensor). Limitado a 8x para não virar um quadro borrado. */
+    /** Digital zoom (sensor crop). Capped at 8x so the frame does not turn blurry. */
     fun maxZoom(context: Context, cameraId: String): Float =
         minOf(characteristics(context, cameraId).get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f, 8f)
 
     fun hasFlash(context: Context, cameraId: String): Boolean =
         characteristics(context, cameraId).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
 
-    /** Detecção de rosto por hardware (modo simples). Sem ela, "seguir rosto" fica desligado. */
+    /** Hardware face detection (simple mode). Without it, "follow face" stays disabled. */
     fun faceDetectSupported(context: Context, cameraId: String): Boolean =
         characteristics(context, cameraId)
             .get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES)
             ?.contains(CameraMetadata.STATISTICS_FACE_DETECT_MODE_SIMPLE) == true
 
     /**
-     * Surface do preview no mesmo aspecto da transmissão, perto de 720p.
-     * Usar uma resolução menor garante que o preview caiba junto com o encoder.
+     * Preview surface with the same aspect ratio as the stream, close to 720p.
+     * Using a smaller resolution ensures the preview fits alongside the encoder.
      */
     fun previewSize(context: Context, cameraId: String, width: Int, height: Int): Size? {
         val map = streamMap(context, cameraId) ?: return null

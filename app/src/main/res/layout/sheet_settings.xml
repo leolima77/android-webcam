@@ -19,7 +19,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Ajustes"
+            android:text="Settings"
             android:textAppearance="?attr/textAppearanceHeadlineSmall" />
 
         <ImageButton
@@ -27,7 +27,7 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Fechar ajustes"
+            android:contentDescription="Close settings"
             android:src="@drawable/ic_close" />
     </LinearLayout>
 
@@ -42,10 +42,10 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- Câmera: muda o encoder, pede "Reiniciar transmissão" -->
+            <!-- Camera: changes the encoder, asks to "Restart stream" -->
             <TextView
                 style="@style/Webcam_Section"
-                android:text="Câmera" />
+                android:text="Camera" />
 
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/chipCamera"
@@ -58,7 +58,7 @@
             <TextView
                 style="@style/Webcam_Label"
                 android:layout_marginTop="16dp"
-                android:text="Resolução" />
+                android:text="Resolution" />
 
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/chipResolution"
@@ -72,7 +72,7 @@
             <TextView
                 style="@style/Webcam_Label"
                 android:layout_marginTop="16dp"
-                android:text="Quadros por segundo" />
+                android:text="Frames per second" />
 
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/chipFps"
@@ -85,10 +85,10 @@
             <View
                 style="@style/Webcam_Divider" />
 
-            <!-- Imagem: aplica na hora, sem reiniciar -->
+            <!-- Image: applies immediately, no restart -->
             <TextView
                 style="@style/Webcam_Section"
-                android:text="Imagem" />
+                android:text="Image" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -124,7 +124,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Exposição" />
+                    android:text="Exposure" />
 
                 <TextView
                     android:id="@+id/textExposure"
@@ -147,7 +147,7 @@
 
                     <TextView
                         style="@style/Webcam_RowTitle"
-                        android:text="Lanterna" />
+                        android:text="Torch" />
                 </LinearLayout>
 
                 <com.google.android.material.switchmaterial.SwitchMaterial
@@ -164,11 +164,11 @@
 
                     <TextView
                         style="@style/Webcam_RowTitle"
-                        android:text="Estabilização eletrônica" />
+                        android:text="Electronic stabilization" />
 
                     <TextView
                         style="@style/Webcam_RowSubtitle"
-                        android:text="Suaviza tremores, mas pode reduzir a nitidez" />
+                        android:text="Smooths out shake, but may reduce sharpness" />
                 </LinearLayout>
 
                 <com.google.android.material.switchmaterial.SwitchMaterial
@@ -185,12 +185,12 @@
 
                     <TextView
                         style="@style/Webcam_RowTitle"
-                        android:text="Acompanhar rosto" />
+                        android:text="Follow face" />
 
                     <TextView
                         android:id="@+id/subFaceFollow"
                         style="@style/Webcam_RowSubtitle"
-                        android:text="Recorta a imagem no seu rosto, com zoom mínimo de 1,5×" />
+                        android:text="Crops the image around your face, with a minimum zoom of 1.5×" />
                 </LinearLayout>
 
                 <com.google.android.material.switchmaterial.SwitchMaterial
@@ -202,10 +202,10 @@
             <View
                 style="@style/Webcam_Divider" />
 
-            <!-- Conexão: troca o servidor, reinicia a conexão com o Mac -->
+            <!-- Connection: switches the server, restarts the connection with the Mac -->
             <TextView
                 style="@style/Webcam_Section"
-                android:text="Conexão" />
+                android:text="Connection" />
 
             <LinearLayout
                 style="@style/Webcam_Row">
@@ -215,11 +215,11 @@
 
                     <TextView
                         style="@style/Webcam_RowTitle"
-                        android:text="Somente USB" />
+                        android:text="USB only" />
 
                     <TextView
                         style="@style/Webcam_RowSubtitle"
-                        android:text="Mais seguro: a câmera não fica acessível na rede Wi-Fi" />
+                        android:text="Safer: the camera is not reachable over the Wi-Fi network" />
                 </LinearLayout>
 
                 <com.google.android.material.switchmaterial.SwitchMaterial
@@ -235,7 +235,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:layout_marginEnd="16dp"
-        android:text="Trocar câmera, resolução, fps ou conexão reinicia a transmissão na hora. O Mac reconecta sozinho."
+        android:text="Changing the camera, resolution, fps or connection restarts the stream immediately. The Mac reconnects by itself."
         android:textAppearance="?attr/textAppearanceBodySmall"
         android:textColor="#B9BCC6" />
 </LinearLayout>

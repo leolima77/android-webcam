@@ -5,14 +5,14 @@ import android.util.Size
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Preferências do usuário. O app reabre com a última configuração. */
+/** User preferences. The app reopens with the last configuration. */
 data class Settings(
     val cameraId: String? = null,
-    /** 0 = maior resolução que o encoder aceita. */
+    /** 0 = highest resolution the encoder accepts. */
     val width: Int = 0,
     val height: Int = 0,
     val fps: Int = 30,
-    /** 0 = automático. */
+    /** 0 = automatic. */
     val bitrateMbps: Int = 0,
     val port: Int = 9000,
     val usbOnly: Boolean = true,
@@ -60,17 +60,17 @@ object SettingsStore {
     }
 }
 
-/** ~0,2 bit por pixel por quadro: 4K30 ≈ 50 Mbps. Limitado ao máximo do encoder. */
+/** ~0.2 bit per pixel per frame: 4K30 ≈ 50 Mbps. Capped at the encoder maximum. */
 fun autoBitrateMbps(width: Int, height: Int, fps: Int): Int =
     (width.toDouble() * height * fps * 0.2 / 1_000_000).roundToInt().coerceIn(1, Capabilities.maxBitrateMbps())
 
-/** Opção de resolução mostrada ao usuário, como "4K" ou "1080p". */
+/** Resolution option shown to the user, such as "4K" or "1080p". */
 data class Preset(val label: String, val size: Size)
 
 /**
- * Reduz a lista de resoluções da câmera a 4K, 2K, 1080p e 720p.
- * Para cada alvo, pega a maior resolução perto daquela altura, preferindo 16:9.
- * Sensores 4:3 não têm 2160 de altura exata, então a faixa de tolerância aceita o mais próximo.
+ * Reduces the camera's resolution list to 4K, 2K, 1080p and 720p.
+ * For each target, picks the largest resolution near that height, preferring 16:9.
+ * 4:3 sensors have no exact 2160 height, so the tolerance range accepts the closest one.
  */
 fun resolutionPresets(sizes: List<Size>): List<Preset> {
     val targets = listOf(2160 to "4K", 1440 to "2K", 1080 to "1080p", 720 to "720p")
@@ -86,8 +86,8 @@ fun resolutionPresets(sizes: List<Size>): List<Preset> {
 }
 
 /**
- * Converte as preferências em uma configuração válida para este aparelho.
- * Se a câmera ou resolução salvas não existirem mais, usa a primeira disponível (a maior).
+ * Converts the preferences into a valid configuration for this device.
+ * If the saved camera or resolution no longer exists, uses the first available one (the largest).
  */
 fun resolveStream(context: Context, s: Settings): StreamConfig? {
     val cameras = Capabilities.cameras(context)

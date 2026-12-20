@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Título de seção do painel -->
+    <!-- Panel section title -->
     <style name="Webcam_Section">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
@@ -11,7 +11,7 @@
         <item name="android:textColor">?attr/colorPrimary</item>
     </style>
 
-    <!-- Rótulo de um controle -->
+    <!-- Control label -->
     <style name="Webcam_Label">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
@@ -19,13 +19,13 @@
         <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
 
-    <!-- Valor atual, alinhado à direita do rótulo -->
+    <!-- Current value, aligned to the right of the label -->
     <style name="Webcam_Value">
         <item name="android:textAppearance">?attr/textAppearanceLabelLarge</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
 
-    <!-- Linha de switch: texto à esquerda, chave à direita, toque de 48dp+ -->
+    <!-- Switch row: text on the left, switch on the right, 48dp+ touch target -->
     <style name="Webcam_Row">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
