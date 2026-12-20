@@ -5,11 +5,11 @@ import android.content.Context
 import android.util.Size
 import android.view.Gravity
 import android.view.LayoutInflater
-import android.view.View
 import android.view.WindowManager
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.SeekBar
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import dev.leonardo.webcam.databinding.SheetSettingsBinding
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -98,7 +98,7 @@ class SettingsSheet(
         if (cameras.isEmpty()) return
         val index = cameras.indexOfFirst { it.id == draft.cameraId }.coerceAtLeast(0)
         draft = draft.copy(cameraId = cameras[index].id)
-        fillChips(b.chipCamera, cameras.map { it.label }, index) { i -> chooseCamera(cameras[i].id) }
+        setDropdown(b.dropdownCamera, cameras.map { it.label }, index) { i -> chooseCamera(cameras[i].id) }
         loadCamera(cameras[index].id)
     }
 
@@ -112,14 +112,14 @@ class SettingsSheet(
     /** Loads everything that depends on the chosen camera. Does not restart anything by itself. */
     private fun loadCamera(camId: String) {
         presets = resolutionPresets(Capabilities.sizes(context, camId))
-        // (0, 0) means the default preset; show 1080p as selected instead of the first (largest) chip.
+        // (0, 0) means the default preset; show 1080p as selected instead of the first (largest) item.
         val current = if (draft.width == 0 && draft.height == 0) {
             presets.indexOfFirst { it.name == DEFAULT_PRESET }.coerceAtLeast(0)
         } else {
             presets.indexOfFirst { it.size.width == draft.width && it.size.height == draft.height }.coerceAtLeast(0)
         }
         presets.getOrNull(current)?.let { draft = draft.copy(width = it.size.width, height = it.size.height) }
-        fillChips(b.chipResolution, presets.map { it.label }, current) { i -> chooseResolution(camId, i) }
+        setDropdown(b.dropdownResolution, presets.map { it.label }, current) { i -> chooseResolution(camId, i) }
         loadFps(camId)
         loadCameraControls(camId)
 
@@ -147,7 +147,7 @@ class SettingsSheet(
             else -> fpsOptions.lastOrNull { it <= 30 } ?: fpsOptions.firstOrNull()
         } ?: return
         draft = draft.copy(fps = fps)
-        fillChips(b.chipFps, fpsOptions.map { "$it fps" }, fpsOptions.indexOf(fps)) { i ->
+        setDropdown(b.dropdownFps, fpsOptions.map { "$it fps" }, fpsOptions.indexOf(fps)) { i ->
             chooseFps(fpsOptions[i])
         }
     }
@@ -181,26 +181,21 @@ class SettingsSheet(
     }
 
     /**
-     * Fills a chip group. The listener is removed before clearing, so that swapping
-     * the chips does not fire false selections, and it is only restored after the initial selection.
+     * Fills an exposed dropdown menu. Text is set with filter=false so the adapter list is not
+     * filtered; the click listener is detached while the items are replaced, so the initial
+     * selection does not fire a pick.
      */
-    private fun fillChips(group: ChipGroup, labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
-        group.setOnCheckedStateChangeListener(null)
-        group.removeAllViews()
-        labels.forEachIndexed { index, label ->
-            group.addView(
-                Chip(context).apply {
-                    id = View.generateViewId()
-                    text = label
-                    isCheckable = true
-                    tag = index
-                },
-            )
-        }
-        group.check(group.getChildAt(selected)?.id ?: View.NO_ID)
-        group.setOnCheckedStateChangeListener { g, ids ->
-            val chip = ids.firstOrNull()?.let { g.findViewById<Chip>(it) } ?: return@setOnCheckedStateChangeListener
-            onPick(chip.tag as Int)
+    private fun setDropdown(
+        view: MaterialAutoCompleteTextView,
+        labels: List<String>,
+        selected: Int,
+        onPick: (Int) -> Unit,
+    ) {
+        view.onItemClickListener = null
+        view.setAdapter(ArrayAdapter(context, android.R.layout.simple_list_item_1, labels))
+        view.setText(labels.getOrNull(selected) ?: "", false)
+        view.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
+            if (position in labels.indices) onPick(position)
         }
     }
 
