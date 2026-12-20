@@ -45,9 +45,10 @@ Thanks for helping. This file says how to propose a change so it can be reviewed
 | macOS receiver | `swiftc -O main.swift -o webcam-receiver`, run against the phone | it shows the picture |
 | Docs only | read it once as a newcomer | links and commands are correct |
 
-CI (`.github/workflows/windows-release.yml`) builds the Windows installer on every pull request that touches
-`windows-receiver/`. **It only proves the code compiles and the pinned inputs match.** It does not install the camera, it has
-no phone, and it does not build the Android app or the Mac receiver. Your manual test is the real check.
+CI (`.github/workflows/release.yml`) builds the Windows installer and the Android app (unit tests plus an APK) on
+every pull request that touches `windows-receiver/`, `app/` or the Gradle build files. **It only proves the code
+compiles and the pinned inputs match.** It does not install the camera, it has no phone, it does not run the Android
+app, and it does not build the Mac receiver. Your manual test is the real check.
 
 ## Being honest about testing
 

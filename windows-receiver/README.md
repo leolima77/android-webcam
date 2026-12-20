@@ -47,7 +47,7 @@ It loads the DLL in-process, exercises both the media-source path and the `IMFAc
 
 ### Installer EXE (the normal way to install)
 
-Download it from the repository's **Releases** page (built and published by `.github/workflows/windows-release.yml` when a version tag is pushed; see `docs/releasing.md`). The EXE is never committed to git.
+Download it from the repository's **Releases** page (built and published by `.github/workflows/release.yml` when a version tag is pushed; see `docs/releasing.md`). The EXE is never committed to git.
 
 `dist\WebcamAndroid-Setup-0.1.0.exe` installs everything with one UAC prompt: the camera "Webcam Android" (to `C:\Program Files\AndroidWebcam`), the unmodified Android platform-tools `adb` (Apache-2.0, see `installer\THIRD_PARTY_NOTICES.txt`) and a hidden helper that keeps `adb forward tcp:9000 tcp:9000` in place for you at every logon and every time the phone is plugged in. Nothing else is needed: no OBS, no compiler, no scripts to run. Uninstall it from "Installed apps" (or run `unins000.exe /VERYSILENT`); that removes the camera, the registration, the files and the helper.
 

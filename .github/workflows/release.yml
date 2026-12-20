@@ -1,0 +1,384 @@
+# Builds the Windows 11 installer and the Android APK, and publishes both as one GitHub release when a
+# semantic-version tag is pushed.
+#
+#   push / pull request touching the app, the Windows receiver or the build files:
+#       build + checks, artifacts kept 14 days, nothing published
+#       (the Android artifact is a signed release APK only when the ANDROID_KEYSTORE_* secrets exist;
+#        otherwise it is a debug APK and a warning is logged, never published)
+#   push of a tag vX.Y.Z or vX.Y.Z-suffix:
+#       build + checks + GitHub release with WebcamAndroid-Setup-<version>.exe, WebcamAndroid-<version>.apk,
+#       SHA256SUMS.txt and a build-provenance attestation for both files
+#
+# Neither the EXE nor the APK is committed; they only exist as workflow artifacts or release assets.
+# Release procedure, signing secrets and what CI does not prove: docs/releasing.md
+name: Release
+
+on:
+  push:
+    branches: [main, 'feat/**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']      # a glob, not a regex: the exact check is in "Resolve the version"
+    paths:                                 # applies to branches only; tags always run
+      - 'windows-receiver/**'
+      - 'app/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/release.yml'
+  pull_request:
+    paths:
+      - 'windows-receiver/**'
+      - 'app/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:                       # manual build, never publishes
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}   # never cancel a release run
+
+env:
+  # Inputs are pinned by SHA-256 because the installer is built from them. To update one, change the URL and the
+  # hash together after checking the new file (see docs/releasing.md).
+  INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe
+  INNO_SHA256: 9C73C3BAE7ED48D44112A0F48E66742C00090BDB5BEF71D9D3C056C66E97B732
+  PLATFORM_TOOLS_URL: https://dl.google.com/android/repository/platform-tools_r37.0.4-win.zip
+  PLATFORM_TOOLS_SHA256: 03970B47FA3FA4115287C1ED1A47226BBEE4D7AF467ABF42B31DDCDBAC02722A
+
+jobs:
+  windows:
+    runs-on: windows-2025          # pinned image: windows-latest can change under a release
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      publish: ${{ steps.version.outputs.publish }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          fetch-depth: 0                 # needed to check that a stable tag is on main
+          persist-credentials: false
+
+      - name: Resolve the version
+        id: version
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:REF_TYPE -eq 'tag') {
+            # Strict semver, no build metadata, no leading zeros; numeric parts fit a Windows file version.
+            if ($env:REF_NAME -notmatch '^v((0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?)$') {
+              throw "Tag '$($env:REF_NAME)' is not vMAJOR.MINOR.PATCH[-suffix]."
+            }
+            $version = $Matches[1]
+            $publish = 'true'
+            # Unsigned installer and 0.x: treated as a preview, so GitHub does not offer it as the "latest" release.
+            $prerelease = if ($version.Contains('-') -or $version.StartsWith('0.')) { 'true' } else { 'false' }
+          } else {
+            $version = "0.0.0-ci.$($env:RUN_NUMBER)"
+            $publish = 'false'
+            $prerelease = 'true'
+          }
+          if ($publish -eq 'true') {
+            # Android versionCode from the tag: monotonically increasing per core version (Play rejects
+            # repeats). A pre-release shares its core version's code; only one of them can go to Play.
+            $parts = ($version -split '-')[0] -split '\.'
+            $versionCode = [int64]$parts[0] * 10000 + [int64]$parts[1] * 100 + [int64]$parts[2]
+          } else {
+            $versionCode = [int64]$env:RUN_NUMBER   # positive and unique for CI artifacts; never published
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "version_code=$versionCode" >> $env:GITHUB_OUTPUT
+          "publish=$publish" >> $env:GITHUB_OUTPUT
+          "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
+          Write-Host "version=$version version_code=$versionCode publish=$publish prerelease=$prerelease commit=$($env:SHA)"
+
+      - name: A stable tag must be on main
+        if: github.ref_type == 'tag' && !contains(steps.version.outputs.version, '-')
+        shell: pwsh
+        run: |
+          # Prerelease tags (X.Y.Z-suffix) may be cut from any branch; a stable release needs reviewed history.
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor $env:GITHUB_SHA FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Tag $($env:GITHUB_REF_NAME) points at $($env:GITHUB_SHA), which is not on main. Merge first, or use a prerelease tag (for example $($env:GITHUB_REF_NAME)-rc.1)." }
+
+      - name: Install Inno Setup (pinned, hash and signature checked)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest $env:INNO_URL -OutFile $file
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+          if ($hash -ne $env:INNO_SHA256) { throw "Inno Setup installer hash $hash does not match the pin $($env:INNO_SHA256)." }
+          $signature = Get-AuthenticodeSignature $file
+          if ($signature.Status -ne 'Valid') { throw "Inno Setup installer signature is $($signature.Status)." }
+          Write-Host "Signed by: $($signature.SignerCertificate.Subject)"
+          Start-Process $file -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -Wait
+          $iscc = Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found at $iscc after installing." }
+
+      - name: Fetch Android platform-tools (pinned)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'platform-tools.zip'
+          Invoke-WebRequest $env:PLATFORM_TOOLS_URL -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($hash -ne $env:PLATFORM_TOOLS_SHA256) { throw "platform-tools zip hash $hash does not match the pin $($env:PLATFORM_TOOLS_SHA256)." }
+          Expand-Archive $zip (Join-Path $env:RUNNER_TEMP 'adb')
+          "PLATFORM_TOOLS=$(Join-Path $env:RUNNER_TEMP 'adb\platform-tools')" >> $env:GITHUB_ENV
+
+      - name: Build the binaries and the installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # build-installer.ps1 runs build.cmd (warnings are errors), re-checks every adb file against the pinned
+          # SHA-256 values and the Google signature on adb.exe, then runs Inno Setup. It stays unsigned here.
+          & ./windows-receiver/installer/build-installer.ps1 -Version $env:VERSION -PlatformTools $env:PLATFORM_TOOLS
+          if ($LASTEXITCODE -ne $null -and $LASTEXITCODE -ne 0) { throw "build-installer.ps1 exited with $LASTEXITCODE" }
+
+      - name: Self-test of the camera source (informational)
+        # Needs Media Foundation. A hosted Server image may not have it, so a failure here is reported but does not
+        # block the build. It is NOT evidence about Windows 11 clients; see docs/releasing.md.
+        continue-on-error: true
+        shell: pwsh
+        working-directory: windows-receiver
+        run: ./build/source-selftest.exe ./build/webcam-source.dll
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: windows-installer-${{ steps.version.outputs.version }}
+          path: dist/WebcamAndroid-Setup-*.exe
+          if-no-files-found: error
+          retention-days: ${{ steps.version.outputs.publish == 'true' && 90 || 14 }}
+
+  android:
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+      cert_sha256: ${{ steps.stage.outputs.cert_sha256 }}
+      version_code: ${{ needs.windows.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Use Java 17 from the runner image
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${JAVA_HOME_17_X64:-}" ] || [ ! -x "$JAVA_HOME_17_X64/bin/java" ]; then
+            echo "::error::Java 17 (JAVA_HOME_17_X64) is not available on this runner image."; exit 1
+          fi
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+          java -version
+
+      - name: Install the Android SDK packages the app compiles against
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          [ -d "$SDK" ] || { echo "::error::Android SDK not found at $SDK."; exit 1; }
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager || true)"
+          [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ] || { echo "::error::sdkmanager not found."; exit 1; }
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          echo "Android SDK: $(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
+
+      - name: Decode the signing keystore
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            umask 077
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/android-release.p12"
+            chmod 600 "$RUNNER_TEMP/android-release.p12"
+            # keystore.properties is git-ignored; it is deleted in a later step (always).
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$RUNNER_TEMP/android-release.p12" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > keystore.properties
+            chmod 600 keystore.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Signing keystore decoded."
+          elif [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            echo "::error::Tagged releases need a signed APK. Set the repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (docs/releasing.md)."
+            exit 1
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Android signing secrets are not set; building a debug APK artifact only. It is never published."
+          fi
+
+      - name: Test and build the Android app
+        shell: bash
+        env:
+          VERSION: ${{ needs.windows.outputs.version }}
+          VERSION_CODE: ${{ needs.windows.outputs.version_code }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew --no-daemon testDebugUnitTest -PappVersion="$VERSION" -PappVersionCode="$VERSION_CODE"
+          if [ "$SIGNED" = "true" ]; then
+            ./gradlew --no-daemon assembleRelease -PappVersion="$VERSION" -PappVersionCode="$VERSION_CODE"
+          else
+            ./gradlew --no-daemon assembleDebug -PappVersion="$VERSION" -PappVersionCode="$VERSION_CODE"
+          fi
+
+      - name: Verify the signature and stage the APK
+        id: stage
+        shell: bash
+        env:
+          VERSION: ${{ needs.windows.outputs.version }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          APKSIGNER="$(ls -d "$SDK"/build-tools/*/apksigner | sort -V | tail -1)"
+          mkdir -p dist
+          if [ "$SIGNED" = "true" ]; then
+            APK="app/build/outputs/apk/release/app-release.apk"
+            OUT="dist/WebcamAndroid-$VERSION.apk"
+          else
+            APK="app/build/outputs/apk/debug/app-debug.apk"
+            OUT="dist/WebcamAndroid-$VERSION-debug.apk"
+          fi
+          [ -f "$APK" ] || { echo "::error::$APK was not produced."; exit 1; }
+          "$APKSIGNER" verify --print-certs "$APK"
+          if [ "$SIGNED" = "true" ]; then
+            CERT="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            [ -n "$CERT" ] || { echo "::error::Could not read the APK signing certificate."; exit 1; }
+            echo "cert_sha256=$CERT" >> "$GITHUB_OUTPUT"
+          fi
+          cp "$APK" "$OUT"
+          ls -l dist
+
+      - name: Remove the signing material
+        if: always()
+        shell: bash
+        run: rm -f keystore.properties "$RUNNER_TEMP/android-release.p12"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        with:
+          name: android-apk-${{ needs.windows.outputs.version }}
+          path: dist/WebcamAndroid-*.apk
+          if-no-files-found: error
+          retention-days: ${{ needs.windows.outputs.publish == 'true' && 90 || 14 }}
+
+  release:
+    needs: [windows, android]
+    if: needs.windows.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write          # create the release
+      id-token: write          # build-provenance attestation
+      attestations: write
+    env:
+      VERSION: ${{ needs.windows.outputs.version }}
+      PRERELEASE: ${{ needs.windows.outputs.prerelease }}
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2
+        with:
+          pattern: '*-${{ needs.windows.outputs.version }}'
+          merge-multiple: true
+          path: dist
+
+      - name: Write the checksums of every release asset and verify them
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          ls -l
+          test -f "WebcamAndroid-Setup-$VERSION.exe"
+          test -f "WebcamAndroid-$VERSION.apk"
+          # Format understood by "sha256sum -c".
+          sha256sum "WebcamAndroid-Setup-$VERSION.exe" "WebcamAndroid-$VERSION.apk" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attest the build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8   # v4.2.2
+        with:
+          subject-path: |
+            dist/WebcamAndroid-Setup-${{ needs.windows.outputs.version }}.exe
+            dist/WebcamAndroid-${{ needs.windows.outputs.version }}.apk
+
+      - name: Refuse to overwrite an existing release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::A release for $TAG already exists. Releases are not overwritten; cut a new version."
+            exit 1
+          fi
+
+      - name: Write the release notes
+        env:
+          APK_CERT: ${{ needs.android.outputs.cert_sha256 }}
+        run: |
+          set -euo pipefail
+          sed "s/{{VERSION}}/$VERSION/g" windows-receiver/RELEASE_NOTES.md > notes.md
+          EXE_HASH="$(grep 'WebcamAndroid-Setup-' dist/SHA256SUMS.txt | cut -d' ' -f1)"
+          APK_HASH="$(grep 'WebcamAndroid-' dist/SHA256SUMS.txt | grep -v 'Setup-' | cut -d' ' -f1)"
+          {
+            echo
+            echo "## Verify the downloads"
+            echo
+            echo "SHA-256 (also in \`SHA256SUMS.txt\`):"
+            echo
+            echo "    $EXE_HASH  WebcamAndroid-Setup-$VERSION.exe"
+            echo "    $APK_HASH  WebcamAndroid-$VERSION.apk"
+            echo
+            echo "Both files are built by this repository's GitHub Actions workflow and have build-provenance"
+            echo "attestations. With the GitHub CLI:"
+            echo
+            echo "    gh attestation verify WebcamAndroid-Setup-$VERSION.exe --repo $GH_REPO"
+            echo "    gh attestation verify WebcamAndroid-$VERSION.apk --repo $GH_REPO"
+            echo
+            echo "The Windows installer is **not code-signed**; the attestation proves where it was built, not who published it."
+            echo
+            echo "The APK is signed with the project's Android release key. Its signing certificate (SHA-256) is:"
+            echo
+            echo "    $APK_CERT"
+            echo
+            echo "Check it with \`apksigner verify --print-certs WebcamAndroid-$VERSION.apk\`; the same digest must appear."
+          } >> notes.md
+
+      - name: Publish the release
+        run: |
+          set -euo pipefail
+          flags=(--verify-tag --title "Webcam Android $VERSION" --notes-file notes.md)
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "dist/WebcamAndroid-Setup-$VERSION.exe" "dist/WebcamAndroid-$VERSION.apk" dist/SHA256SUMS.txt "${flags[@]}"

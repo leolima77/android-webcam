@@ -30,8 +30,10 @@ They were done on the Mac on 2026-12-20 (branch `feat/android-release`). Remaini
 
 ## Still open
 
-- **Publish the APK:** attach it to a GitHub release or upload to Google Play (Play App Signing, AAB via
-  `./gradlew bundleRelease`; see `docs/android-release.md`). Not done: publishing needs the owner's go-ahead.
+- **Publish the APK:** the release workflow (`.github/workflows/release.yml`) now builds and signs the APK and
+  attaches it to the GitHub release on a version tag, once the four `ANDROID_KEYSTORE_*` secrets are set and the
+  branch is merged (`docs/releasing.md`). The v0.1.0 release predates it; a new tag (for example v0.2.0) is needed.
+  Google Play is still open (Play App Signing, AAB via `./gradlew bundleRelease`; see `docs/android-release.md`).
 - **Back up** the keystore and its passwords; losing them prevents updating sideloaded installs.
 - **Not verified on the phone by the agent:** the settings panel contents after the change (the phone blocks ADB
   input on MIUI). The preset logic is unit-tested and the default stream was observed at 1920×1080.

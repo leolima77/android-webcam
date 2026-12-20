@@ -46,6 +46,16 @@ $ANDROID_HOME/build-tools/<version>/apksigner verify --print-certs app/build/out
 
 Without `keystore.properties` the release build still works and produces an unsigned APK.
 
+## CI release (GitHub Actions)
+
+`.github/workflows/release.yml` builds the APK on every push/PR that touches the app and publishes it in the same
+GitHub release as the Windows installer when a version tag `vX.Y.Z` is pushed. The tag stamps the version:
+`-PappVersion=<tag without v> -PappVersionCode=major*10000+minor*100+patch`. The job decodes the keystore from the
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets,
+runs `testDebugUnitTest assembleRelease`, verifies the APK with `apksigner` and deletes the temporary signing files.
+A tag without those secrets fails on purpose; a branch or fork PR builds a debug artifact instead (never published).
+See `docs/releasing.md` for the commands that set the secrets.
+
 ## Installing and publishing
 
 - **Sideloading:** `adb install -r app/build/outputs/apk/release/app-release.apk`. The release key differs from the

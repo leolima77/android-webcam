@@ -17,6 +17,11 @@ val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) FileInputStream(keystorePropertiesFile).use { load(it) }
 }
 
+// The release workflow stamps the version from the git tag: -PappVersion=X.Y.Z -PappVersionCode=N.
+// Local builds use the defaults. versionCode is derived from the tag as major*10000+minor*100+patch.
+val appVersionName = providers.gradleProperty("appVersion").getOrElse("0.2.0")
+val appVersionCode = providers.gradleProperty("appVersionCode").getOrElse("2").toInt()
+
 android {
     namespace = "dev.leonardo.webcam"
     compileSdk = 35
@@ -25,8 +30,8 @@ android {
         applicationId = "dev.leonardo.webcam"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     signingConfigs {

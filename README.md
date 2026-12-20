@@ -21,7 +21,7 @@ broadly tested. Read [Status](#status) before relying on it.
 
 | Part | State | Notes |
 |---|---|---|
-| Android app (`app/`) | Works on one phone (POCO F4). **APK not published yet.** | Rebuilt after the English translation and run on the phone: streams 1920×1080 at 30 fps by default. A signed release APK is built with `./gradlew assembleRelease` ([docs/android-release.md](docs/android-release.md)); it is not attached to Releases yet. No CI covers the app; only the preset selection has unit tests. |
+| Android app (`app/`) | Works on one phone (POCO F4). **APK published from the next tagged release.** | Rebuilt after the English translation and run on the phone: streams 1920×1080 at 30 fps by default. The release workflow builds and signs `WebcamAndroid-<version>.apk` on a version tag; the v0.1.0 release predates that job, so until the next tag build it from source. Only the preset selection has unit tests. |
 | Windows 11 camera + installer (`windows-receiver/`) | **Works.** Pre-release on [Releases](https://github.com/leolima77/android-webcam/releases). | One PC (Intel graphics), seen in the Windows Camera app. Teams, Zoom and browsers are untested. The installer is **unsigned**. |
 | Windows 10 | **Not supported by the installer.** | A PnP driver path exists in the repo (`windows-receiver/install.ps1`) and an earlier session reported it working. It has not been re-verified and is not packaged. |
 | macOS receiver (`mac-receiver/`) | A window that shows the phone's video; OBS can capture it. | **No native camera** (that needs a signed system extension). Build from source; there is no installer. |
@@ -52,14 +52,14 @@ What this version does not do: output is fixed at 1280x720, 30 fps; USB only; no
 
 ### Android app
 
-**The APK is not published yet** (it will be attached to the GitHub Releases page). Until then build it from source:
+Download `WebcamAndroid-<version>.apk` from the [Releases](https://github.com/leolima77/android-webcam/releases) page and open it on the phone (or `adb install -r WebcamAndroid-<version>.apk`). The release workflow builds and signs the APK on every version tag; the v0.1.0 release predates the Android job, so before the next tag build it from source:
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug                 # needs JDK 17 and the Android SDK
 adb install -r app/build/outputs/apk/debug/app-debug.apk  # a real phone: the emulator has no H.264 camera
 ```
 
-For a signed release APK (`./gradlew assembleRelease`) you also need a keystore; see [docs/android-release.md](docs/android-release.md). The keystore and its passwords are never committed.
+For your own signed release APK (`./gradlew assembleRelease`) you need a keystore; see [docs/android-release.md](docs/android-release.md). The keystore and its passwords are never committed; CI reads them from repository secrets ([docs/releasing.md](docs/releasing.md)).
 
 Android 8.0+ (API 26). The app asks for the camera permission (and notification permission on Android 13+) and shows a notification while streaming. Streaming starts by itself at the **1080p preset** (16:9 when the camera offers it, 1920×1080 on the POCO F4); the settings button (bottom right) changes camera, resolution (4K, 2K, 1080p, 720p, or the camera's maximum), fps, zoom, exposure, torch, stabilization and follow face. Close the app to stop.
 
@@ -111,7 +111,7 @@ adb forward tcp:9000 tcp:9000
 | `windows-receiver/adb-forward-helper.ps1`, `connect-webcam.cmd` | Keeping `adb forward` alive |
 | `windows-receiver/installer/` | Inno Setup script and `build-installer.ps1` that produce the EXE |
 | `windows-receiver/install.ps1`, `uninstall.ps1` | Windows 10 PnP driver path (experimental) |
-| `.github/workflows/windows-release.yml` | CI: builds the installer; publishes a release from a version tag |
+| `.github/workflows/release.yml` | CI: builds the Windows installer and the signed Android APK; publishes both from a version tag |
 | `docs/` | See below |
 
 Documentation, and how far to trust each file:
@@ -122,7 +122,7 @@ Documentation, and how far to trust each file:
 | [AGENTS.md](AGENTS.md) | Rules and traps for AI coding agents (humans benefit too) |
 | [windows-receiver/README.md](windows-receiver/README.md) | Windows build, install, diagnose, measurement tools |
 | [windows-receiver/ENGINEERING_NOTES.md](windows-receiver/ENGINEERING_NOTES.md) | Problems found, measurements, what is **unproven**. The most honest document here |
-| [docs/releasing.md](docs/releasing.md) | How a release is made and what CI does not prove |
+| [docs/releasing.md](docs/releasing.md) | How a release is made (EXE and APK), Android signing secrets, what CI does not prove |
 | [docs/android-release.md](docs/android-release.md) | Android build, keystore setup, signed release APK and Play notes |
 | [docs/mac-session-pending.md](docs/mac-session-pending.md) | Work waiting for the Android/Mac toolchain |
 | `docs/*-prompt.md` | Working briefs written for AI sessions (a delivery plan, a review of a reference project). Context, not documentation; parts are already done |
