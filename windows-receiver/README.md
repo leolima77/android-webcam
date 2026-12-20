@@ -45,6 +45,20 @@ It loads the DLL in-process, exercises both the media-source path and the `IMFAc
 
 ## Windows 11 (build 22000 or later): validated
 
+### Installer EXE (the normal way to install)
+
+Download it from the repository's **Releases** page (built and published by `.github/workflows/windows-release.yml` when a version tag is pushed; see `docs/releasing.md`). The EXE is never committed to git.
+
+`dist\WebcamAndroid-Setup-0.1.0.exe` installs everything with one UAC prompt: the camera "Webcam Android" (to `C:\Program Files\AndroidWebcam`), the unmodified Android platform-tools `adb` (Apache-2.0, see `installer\THIRD_PARTY_NOTICES.txt`) and a hidden helper that keeps `adb forward tcp:9000 tcp:9000` in place for you at every logon and every time the phone is plugged in. Nothing else is needed: no OBS, no compiler, no scripts to run. Uninstall it from "Installed apps" (or run `unins000.exe /VERYSILENT`); that removes the camera, the registration, the files and the helper.
+
+Build it (needs Inno Setup 6 and the Windows SDK/MSVC): `powershell -File installer\build-installer.ps1`. It builds the binaries, checks adb against the pinned SHA-256 values, runs Inno Setup and prints the SHA-256 of the result. `dist\` is git-ignored: never commit binaries.
+
+**What the EXE does not remove (v1):** the one-time USB debugging setup on the phone (see `installer\after-install.txt`, shown at the end of Setup); the maker's USB driver on some PCs (not bundled); the "unknown publisher" and SmartScreen warnings, because the EXE is **unsigned** (More info, then Run anyway); fixed 1280x720 at 30 fps output; USB only. Signing: set `WEBCAM_SIGN_THUMBPRINT` (and optionally `WEBCAM_SIGN_TIMESTAMP_URL`) before running `build-installer.ps1`; that path has never been run because no certificate exists yet.
+
+How it works: Setup runs `install-win11.ps1` as a child process (`-ExecutionPolicy Bypass` for that process only; the machine policy is not changed). That script copies the DLL and `virtual-camera.exe`, registers the camera, checks Windows lists it and rolls back on failure; if it fails Setup stops before installing anything else. Uninstall runs `uninstall-win11.ps1` first and is cancelled, removing nothing, if that fails. The helper starts from `HKLM\...\Run` (all users, not elevated). The development scripts below remain as the fallback.
+
+### From the scripts (development)
+
 `install-win11.ps1` installs the camera and `uninstall-win11.ps1` removes it. Run them from a normal PowerShell prompt in this folder; each asks for elevation once (one UAC prompt) and logs to `%ProgramData%\AndroidWebcam\`:
 
 ```powershell
@@ -118,7 +132,7 @@ Logs are in `%ProgramData%\AndroidWebcam`.
 `adb` drops `forward tcp:9000 tcp:9000` when the phone is unplugged (or the adb server restarts) and nothing restores it. Until it is recreated, the camera shows the test pattern instead of the phone. Two small tools, neither of which needs administrator rights and neither of which leaves a process running:
 
 - **`connect-webcam.cmd`**: run it once after plugging the phone in. It finds `adb`, checks the phone is authorized and recreates the forward, with a clear message if not. It never restarts the adb server. Pass `[serial] [silent]` to target a phone or skip the final "press a key".
-- **`adb-forward-helper.ps1`**: a long-running per-user helper that covers the first connection after a reboot as well: it blocks in `adb wait-for-device`, creates the forward, blocks in `adb wait-for-disconnect`, and repeats. It uses the adb.exe of an adb server that is already running (never a different version, which would make adb restart that server) and only starts a server, with `-BundledAdb` or the adb on PATH, when none is running. It never runs `kill-server`. Log: `%LOCALAPPDATA%\AndroidWebcam\adb-forward.log`. Not installed automatically yet; run it with `powershell -File adb-forward-helper.ps1`.
+- **`adb-forward-helper.ps1`**: a long-running per-user helper that covers the first connection after a reboot as well: it blocks in `adb wait-for-device`, creates the forward, blocks in `adb wait-for-disconnect`, and repeats. It uses the adb.exe of an adb server that is already running (never a different version, which would make adb restart that server) and only starts a server, with `-BundledAdb` or the adb on PATH, when none is running. It never runs `kill-server`. Log: `%LOCALAPPDATA%\AndroidWebcam\adb-forward.log`. The installer EXE installs it (hidden launcher at logon); from the scripts, run it with `powershell -File adb-forward-helper.ps1`.
 - **`install-adb-forward-task.ps1`**: installs a per-user scheduled task that does this automatically after a reconnect. Windows logs the removal of a USB device but not its arrival (that log is off by default and enabling it needs admin), so the task triggers on the phone being **unplugged** and then runs `adb -s <serial> wait-for-device forward tcp:9000 tcp:9000`. That blocks without polling until the phone is back, creates the forward and exits, and it is killed after `-TimeLimitMinutes` (default 10) if the phone never returns. It does not cover the first connection after a reboot: use `connect-webcam.cmd` for that. Remove it with `uninstall-adb-forward-task.ps1`.
 
 ```powershell

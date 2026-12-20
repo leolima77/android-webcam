@@ -115,3 +115,32 @@ How to repeat them: `build\camera-client.exe` and `build\latency-probe.exe` (bui
 5. Decide whether the single-client limit on the phone is acceptable, or change `app/` to allow more than one client or to use `adb reverse`.
 6. Tune or expose the queue and idle thresholds once real overload behaviour has been looked at.
 7. Add automated checks for the receiver and the installer, and a second machine.
+
+## 7. Installer EXE (Inno Setup): what was tested
+
+`dist\WebcamAndroid-Setup-0.1.0.exe`, built by `installer\build-installer.ps1`. All on this machine (Windows 11 build 26200, one phone), silent mode (`/VERYSILENT`), one UAC prompt each time:
+
+| Test | Result |
+|---|---|
+| Upgrade over the existing script install | Exit 0. Installed DLL hash equals the build. Run key and helper present. The helper picked the adb of the already-running server (winget platform-tools), not the bundled one. |
+| `camera-client 8 --save` through the installed camera | 30.0 fps, sample age p50 0.6 ms, frame saved; no FrameServer crash or 7034 in the log. |
+| Same installer again (idempotent) | Files reported "already up to date"; exactly one helper and one adb wait child afterwards (the old helper was stopped first). |
+| Uninstall | Camera, CLSID, Run value, Uninstall entry and helpers gone; the adb server and the `adb forward` stayed. |
+| **Fresh-install rollback, forced** (a throw-away installer, version 9.9.9, carrying a text file named `webcam-source.dll`) | `IMFVirtualCamera::Start failed (0x800700C1)`; the script rolled back; Setup exit code 3; afterwards no CLSID, no camera, no files, no Run value, no Uninstall entry, no helper. This was the first time that rollback ran for real. |
+| Install, then uninstall, with the final script | Exit 0; folder, CLSID, Run value and helper all gone. |
+
+Problems found while testing, and fixed:
+- Uninstall left an empty `C:\Program Files\AndroidWebcam`. Setup did not own the folder (the install script creates it first, and a custom `UninstallFilesDir` made it worse). Fixed with a `[Dirs]` entry with `uninsalwaysuninstall` and by keeping `unins000.exe` in the app folder.
+- A first run of the forced-failure installer exited with code 2 and wrote no log or install-script entry; the same command repeated exited with code 3 and the full rollback. I did not find the cause of the first exit (a dismissed or timed-out UAC prompt is the likely one, unverified).
+- Starting Setup with `Start-Process -Wait` never returns, because Setup starts the hidden helper, which keeps running. Wait on the Setup process instead.
+
+Not tested (do not claim):
+- A **reboot** (Run key at logon, no console flash), **first plug after boot**, unplug and replug with the helper running, an adb **server of a different version** already on port 5037, an adb server stopped by hand, an `unauthorized` phone, two phones, a **standard user elevating with another account**.
+- **Signing** (no certificate), SmartScreen with a signed EXE, any other PC, Windows 10.
+- Teams, Zoom and a browser through the installed camera (see item 1 in `docs/windows11-delivery-prompt.md`: the owner must look).
+- The installer does not detect or install an OEM USB driver.
+
+Weak spots:
+- The installer depends on Windows PowerShell 5.1 being runnable (AppLocker or constrained-mode policies could block it) and on WinRT camera enumeration working in the install script.
+- Stopping the helper before an upgrade also stops an adb server that lives in the install folder (its forward is lost until the helper restarts).
+- Pinned adb hashes mean an adb update needs a deliberate edit of `build-installer.ps1` and `THIRD_PARTY_NOTICES.txt`.

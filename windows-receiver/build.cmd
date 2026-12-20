@@ -47,4 +47,8 @@ cl /nologo /std:c++20 /utf-8 /EHsc /W4 /WX /O2 /DUNICODE /D_UNICODE ^
     /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /Fobuild\ ^
     tools\chroma-check.cpp receiver.cpp /Febuild\chroma-check.exe ^
     /link mfplat.lib mfuuid.lib wmcodecdspuuid.lib ole32.lib ws2_32.lib d3d11.lib advapi32.lib || exit /b 1
+cl /nologo /std:c++20 /utf-8 /EHsc /W4 /WX /O2 /DUNICODE /D_UNICODE ^
+    /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /Fobuild\ ^
+    installer\helper-launcher.cpp /Febuild\adb-forward-launcher.exe ^
+    /link /SUBSYSTEM:WINDOWS kernel32.lib || exit /b 1
 exit /b %errorlevel%

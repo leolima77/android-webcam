@@ -1,0 +1,24 @@
+Third-party software bundled with the Webcam Android installer
+==============================================================
+
+Android SDK Platform-Tools (adb) - version 37.0.4
+-------------------------------------------------
+Files, installed unmodified: adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll
+Source:   https://dl.google.com/android/repository/platform-tools_r37.0.4-win.zip
+          (the Android SDK Platform-Tools package published by Google; taken here from the
+          Google.PlatformTools winget package, which installs that archive)
+License:  Apache License 2.0. The notices shipped with the package are installed next to adb as
+          adb-NOTICE.txt; the licence text is also at
+          https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/NOTICE
+
+SHA-256 of the bundled files (the build script refuses to package anything else without an explicit
+override):
+  adb.exe          850DE62FF164027A78F23F4FF3E38B1C0B697D84B3271E72F27C345AAC02BB5A
+  AdbWinApi.dll    440711D973A1BEC0AA50BA6CC9092C6B20FCC9CABBD96774630EF1EAA3F93E9F
+  AdbWinUsbApi.dll FBDD4B8E9646DF7C8BFBEFAE742727FEB0EC23A364C33885DE62DAB86AF902A5
+  NOTICE.txt       50BA5419A9E1F9E1236DEC2AABB18C0A179D225E29155567C9B0BAF2FC94A302
+
+adb is used only to forward a local TCP port to the phone ("adb forward tcp:9000 tcp:9000"). OEM USB
+drivers are not bundled.
+
+Windows components used (not redistributed): Media Foundation, the Windows Frame Server service.
