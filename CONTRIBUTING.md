@@ -9,8 +9,9 @@ Thanks for helping. This file says how to propose a change so it can be reviewed
   fixes, docs and tests can go straight to a pull request.
 - Check [windows-receiver/ENGINEERING_NOTES.md](windows-receiver/ENGINEERING_NOTES.md) if you touch the Windows camera. It
   records what crashed the Windows Frame Server and why; several "obvious" changes have already been tried and failed.
-- **License:** the project has no license yet (see the README). Contribute only code you wrote or have the right to submit.
-  The maintainer decides the license; open an issue if you need clarity before contributing.
+- **License:** the project is released under the MIT License (see `LICENSE`). Contribute only code you wrote or have the
+  right to submit; by opening a pull request you agree that your contribution is licensed under the MIT License. Bundled
+  third-party components (for example the Android platform-tools `adb`) keep their own licenses.
 
 ## Workflow
 

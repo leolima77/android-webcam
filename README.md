@@ -197,6 +197,9 @@ comments, UI strings, docs, commit messages) is in English.
 
 ## License
 
-**No license has been chosen yet.** Until one is added, the default is "all rights reserved": the code is visible but you
-are not granted a right to copy, modify or redistribute it. The maintainer wants to add one but has not decided which. If you want to use or contribute to the project before then, open an
-issue.
+The project is released under the [MIT License](LICENSE). You may use, copy, modify and redistribute it, including
+commercially, as long as the copyright notice and permission notice are kept. The unmodified Android platform-tools
+bundled in the Windows installer (`adb`, see `THIRD_PARTY_NOTICES.txt`) remain under their own Apache-2.0 license and
+are not covered by the MIT License.
+
+By contributing you agree that your contribution is licensed under the MIT License.
