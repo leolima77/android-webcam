@@ -42,45 +42,54 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- Camera: changes the encoder, asks to "Restart stream" -->
-            <TextView
-                style="@style/Webcam_Section"
-                android:text="Camera" />
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipCamera"
+            <!-- Camera, resolution and fps restart the encoder as soon as they change -->
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/layoutCamera"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:chipSpacingHorizontal="8dp"
-                app:singleSelection="true"
-                app:selectionRequired="true" />
+                android:layout_marginTop="8dp"
+                android:hint="Camera">
 
-            <TextView
-                style="@style/Webcam_Label"
-                android:layout_marginTop="16dp"
-                android:text="Resolution" />
+                <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                    android:id="@+id/dropdownCamera"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:importantForAutofill="no"
+                    android:inputType="none" />
+            </com.google.android.material.textfield.TextInputLayout>
 
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipResolution"
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/layoutResolution"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:chipSpacingHorizontal="8dp"
-                app:chipSpacingVertical="8dp"
-                app:singleSelection="true"
-                app:selectionRequired="true" />
+                android:layout_marginTop="12dp"
+                android:hint="Resolution">
 
-            <TextView
-                style="@style/Webcam_Label"
-                android:layout_marginTop="16dp"
-                android:text="Frames per second" />
+                <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                    android:id="@+id/dropdownResolution"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:importantForAutofill="no"
+                    android:inputType="none" />
+            </com.google.android.material.textfield.TextInputLayout>
 
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipFps"
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/layoutFps"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:chipSpacingHorizontal="8dp"
-                app:singleSelection="true"
-                app:selectionRequired="true" />
+                android:layout_marginTop="12dp"
+                android:hint="Frames per second">
+
+                <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                    android:id="@+id/dropdownFps"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:importantForAutofill="no"
+                    android:inputType="none" />
+            </com.google.android.material.textfield.TextInputLayout>
 
             <View
                 style="@style/Webcam_Divider" />
@@ -117,6 +126,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <TextView
@@ -131,6 +141,21 @@
                     style="@style/Webcam_Value"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/buttonResetExposure"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="4dp"
+                    android:contentDescription="Reset exposure to 0 EV"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minWidth="0dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="Reset"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <SeekBar
@@ -229,13 +254,4 @@
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:layout_marginEnd="16dp"
-        android:text="Changing the camera, resolution, fps or connection restarts the stream immediately. The Mac reconnects by itself."
-        android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="#B9BCC6" />
 </LinearLayout>

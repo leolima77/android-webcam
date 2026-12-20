@@ -127,11 +127,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Status pill: the dot color shows the state; an error gets a retry action. */
+    /**
+     * Status pill: a single line with the dot color showing the state. The live overlay does not
+     * show the connection detail; the second line is reserved for error guidance.
+     */
     private fun render(status: StreamStatus) {
         b.statusHeadline.text = status.headline
-        b.statusDetail.text = status.detail
-        b.statusDetail.visibility = if (status.detail.isEmpty()) View.GONE else View.VISIBLE
+        val detail = if (status.error) status.detail else ""
+        b.statusDetail.text = detail
+        b.statusDetail.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
         b.statusRetry.visibility = if (status.error) View.VISIBLE else View.GONE
         val color = when {
             status.error -> R.color.status_error

@@ -7,9 +7,10 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.SeekBar
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import dev.leonardo.webcam.databinding.SheetSettingsBinding
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -33,6 +34,8 @@ class SettingsSheet(
     private var presets: List<Preset> = emptyList()
     private var fpsOptions: List<Int> = emptyList()
     private var exposureMin = 0
+    private var exposureMax = 0
+    private var exposureStepEv = 1f
 
     init {
         dialog.setContentView(b.root)
@@ -49,9 +52,10 @@ class SettingsSheet(
         b.switchUsbOnly.isChecked = draft.usbOnly
 
         b.buttonClose.setOnClickListener { dialog.dismiss() }
+        b.buttonResetExposure.setOnClickListener { resetExposure() }
         b.seekExposure.onChanged { progress ->
             val index = exposureMin + progress
-            b.textExposure.text = index.toString()
+            renderExposure(index)
             setControls(draft.controls.copy(exposureIndex = index))
         }
         b.seekZoom.onChanged { progress ->
@@ -98,7 +102,7 @@ class SettingsSheet(
         if (cameras.isEmpty()) return
         val index = cameras.indexOfFirst { it.id == draft.cameraId }.coerceAtLeast(0)
         draft = draft.copy(cameraId = cameras[index].id)
-        fillChips(b.chipCamera, cameras.map { it.label }, index) { i -> chooseCamera(cameras[i].id) }
+        setDropdown(b.dropdownCamera, cameras.map { it.label }, index) { i -> chooseCamera(cameras[i].id) }
         loadCamera(cameras[index].id)
     }
 
@@ -112,10 +116,14 @@ class SettingsSheet(
     /** Loads everything that depends on the chosen camera. Does not restart anything by itself. */
     private fun loadCamera(camId: String) {
         presets = resolutionPresets(Capabilities.sizes(context, camId))
-        val current = presets.indexOfFirst { it.size.width == draft.width && it.size.height == draft.height }
-            .coerceAtLeast(0)
+        // (0, 0) means the default preset; show 1080p as selected instead of the first (largest) item.
+        val current = if (draft.width == 0 && draft.height == 0) {
+            presets.indexOfFirst { it.name == DEFAULT_PRESET }.coerceAtLeast(0)
+        } else {
+            presets.indexOfFirst { it.size.width == draft.width && it.size.height == draft.height }.coerceAtLeast(0)
+        }
         presets.getOrNull(current)?.let { draft = draft.copy(width = it.size.width, height = it.size.height) }
-        fillChips(b.chipResolution, presets.map { it.label }, current) { i -> chooseResolution(camId, i) }
+        setDropdown(b.dropdownResolution, presets.map { it.label }, current) { i -> chooseResolution(camId, i) }
         loadFps(camId)
         loadCameraControls(camId)
 
@@ -143,7 +151,7 @@ class SettingsSheet(
             else -> fpsOptions.lastOrNull { it <= 30 } ?: fpsOptions.firstOrNull()
         } ?: return
         draft = draft.copy(fps = fps)
-        fillChips(b.chipFps, fpsOptions.map { "$it fps" }, fpsOptions.indexOf(fps)) { i ->
+        setDropdown(b.dropdownFps, fpsOptions.map { "$it fps" }, fpsOptions.indexOf(fps)) { i ->
             chooseFps(fpsOptions[i])
         }
     }
@@ -157,13 +165,30 @@ class SettingsSheet(
     private fun loadCameraControls(camId: String) {
         val exposure = Capabilities.exposureRange(context, camId)
         exposureMin = exposure.first
-        b.seekExposure.max = exposure.last - exposure.first
+        exposureMax = exposure.last
+        exposureStepEv = Capabilities.exposureStep(context, camId)
+        b.seekExposure.max = exposureMax - exposureMin
         b.seekExposure.progress = (draft.controls.exposureIndex - exposureMin).coerceIn(0, b.seekExposure.max)
-        b.textExposure.text = (exposureMin + b.seekExposure.progress).toString()
+        renderExposure(exposureMin + b.seekExposure.progress)
 
         b.seekZoom.max = ((Capabilities.maxZoom(context, camId) - 1f) * 10).roundToInt()
         syncZoomSeek()
         b.switchTorch.isEnabled = Capabilities.hasFlash(context, camId)
+    }
+
+    /** The index with 0 EV (0 on symmetric ranges, the nearest end otherwise). */
+    private fun zeroExposureIndex(): Int = 0.coerceIn(exposureMin, exposureMax)
+
+    /** Shows the exposure in EV and offers Reset only when it is not at 0 EV. */
+    private fun renderExposure(index: Int) {
+        val ev = index * exposureStepEv
+        val rounded = (Math.round(ev * 10f) / 10f) + 0f // + 0f turns -0.0 into 0.0
+        b.textExposure.text = if (rounded == 0f) "%.1f EV".format(0f) else "%+.1f EV".format(rounded)
+        b.buttonResetExposure.visibility = if (index == zeroExposureIndex()) View.GONE else View.VISIBLE
+    }
+
+    private fun resetExposure() {
+        b.seekExposure.progress = zeroExposureIndex() - exposureMin
     }
 
     /** With face follow, the minimum zoom is 1.5×: the crop needs slack to move. */
@@ -177,26 +202,21 @@ class SettingsSheet(
     }
 
     /**
-     * Fills a chip group. The listener is removed before clearing, so that swapping
-     * the chips does not fire false selections, and it is only restored after the initial selection.
+     * Fills an exposed dropdown menu. Text is set with filter=false so the adapter list is not
+     * filtered; the click listener is detached while the items are replaced, so the initial
+     * selection does not fire a pick.
      */
-    private fun fillChips(group: ChipGroup, labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
-        group.setOnCheckedStateChangeListener(null)
-        group.removeAllViews()
-        labels.forEachIndexed { index, label ->
-            group.addView(
-                Chip(context).apply {
-                    id = View.generateViewId()
-                    text = label
-                    isCheckable = true
-                    tag = index
-                },
-            )
-        }
-        group.check(group.getChildAt(selected)?.id ?: View.NO_ID)
-        group.setOnCheckedStateChangeListener { g, ids ->
-            val chip = ids.firstOrNull()?.let { g.findViewById<Chip>(it) } ?: return@setOnCheckedStateChangeListener
-            onPick(chip.tag as Int)
+    private fun setDropdown(
+        view: MaterialAutoCompleteTextView,
+        labels: List<String>,
+        selected: Int,
+        onPick: (Int) -> Unit,
+    ) {
+        view.onItemClickListener = null
+        view.setAdapter(ArrayAdapter(context, android.R.layout.simple_list_item_1, labels))
+        view.setText(labels.getOrNull(selected) ?: "", false)
+        view.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
+            if (position in labels.indices) onPick(position)
         }
     }
 
