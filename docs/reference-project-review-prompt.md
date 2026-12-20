@@ -6,11 +6,13 @@ You are a senior engineer reviewing another AI's proposal. Your job is to **anal
 
 ## Required stance
 
-The earlier analysis was written by another AI and **may be wrong**. Do not be agreeable. Label every claim as **VERIFIED** (you read the code or the source and confirmed it), **INFERRED** (it follows logically but you did not confirm it) or **UNKNOWN**. Point out at least 5 weaknesses in the earlier analysis, including items it overstated. Prefer "not worth doing" to a weak recommendation. Do not trust READMEs; trust the code.
+The earlier analysis was written by another AI and **may be wrong**. Do not be agreeable. Label every claim as **VERIFIED** (you read the code or the source and confirmed it), **INFERRED** (it follows logically but you did not confirm it) or **UNKNOWN**. List every weakness you find in the earlier analysis, with evidence, including items it overstated; do not invent weaknesses to reach a count, and say so if you find fewer than five. Prefer "not worth doing" to a weak recommendation. Do not trust READMEs; trust the code.
 
 ## Our project (the target of the improvements)
 
-Repository `https://github.com/leolima77/android-webcam`, branch `feat/windows-receiver`. It turns an Android phone into a webcam. Read `windows-receiver/ENGINEERING_NOTES.md` first (especially section 4, "Critical assessment") and then `windows-receiver/README.md`.
+Repository `https://github.com/leolima77/android-webcam`, branch `feat/windows-receiver`, pinned at commit `397cce53ec90684f5713ed1c8ff3a7beb419ee63` (only `docs/reference-project-review-prompt.md` differs from `912036a`). Read that tree and state the commit SHA you read. It turns an Android phone into a webcam. Read `windows-receiver/ENGINEERING_NOTES.md` first (especially section 4, "Critical assessment") and then `windows-receiver/README.md`; do not state the figures in this prompt as stronger than section 4 supports.
+
+**Product goal.** The owner wants a plug-and-play experience like Camo, DroidCam or XSplit Connect: install, connect, and the camera appears, without OBS, adb commands or developer steps. Today the product still depends on `adb forward`, USB debugging and a manual installer, and Wi-Fi pairing (QR code) was discussed but not designed. Weigh every candidate against that goal: an item that does not move toward it, or that adds complexity without helping plug-and-play, should lose to one that does.
 
 - **Android app** (`app/`, Kotlin): Camera2 to MediaCodec H.264 through an input surface, foreground service with a wake lock. `FrameServer.kt` accepts **one client at a time** (a new client replaces the old one) and listens on loopback only in "USB only" mode. When the client leaves, the app **keeps capturing and encoding**.
 - **WCM1 protocol** (TCP through `adb forward tcp:9000`): handshake `WCM1`, packets `[int32 len][uint8 flags][int64 ptsUs][Annex-B payload]`, big-endian. It is one-way: there is no PC-to-phone control channel.
@@ -22,7 +24,7 @@ Repository `https://github.com/leolima77/android-webcam`, branch `feat/windows-r
 
 ## The reference project
 
-`https://github.com/soubhagyajit/Android-Webcam-Project` (license **GPL-3.0**). `AWA/` is a Kotlin Android app, `CLIENT/tauri-client/` is a Tauri/Rust client, and the virtual camera is **Softcam** (`https://github.com/tshino/softcam`, MIT, DirectShow). Main files:
+`https://github.com/soubhagyajit/Android-Webcam-Project` (license **GPL-3.0**), pinned at commit `4f9722d3e49d3d86cb48a0137886c5b060b6b15b` (`master`). `AWA/` is a Kotlin Android app, `CLIENT/tauri-client/` is a Tauri/Rust client, and the virtual camera is **Softcam** (`https://github.com/tshino/softcam`, MIT, DirectShow), pinned at commit `9f249cf8620a52f4f43a18fb91c8120aeeee5b3b` (`main`). Record the SHAs you actually read. Main files:
 
 - `AWA/app/src/main/java/com/soubhagyajit/awa/server/VideoStreamServer.kt`
 - `AWA/app/src/main/java/com/soubhagyajit/awa/viewModel/CameraView.kt`
@@ -31,7 +33,7 @@ Repository `https://github.com/leolima77/android-webcam`, branch `feat/windows-r
 
 ## Candidates to assess (from the earlier analysis)
 
-For each one, the earlier claim is in quotation marks and the questions say what you must answer.
+For each one, the earlier claim is in quotation marks and the questions say what you must answer. The earlier analysis is not attached: its quoted numbers (for example "about 1 s on reconnect" or "5.5-6.1 ms of `swscale`") are unverified assertions, not inputs; treat them as hypotheses and label them UNKNOWN unless you verify them in code or documentation.
 
 1. **A waiting card with text, and holding the last frame for about 2 s.** Today our source switches at once to a gradient with no explanation. What is the real cost? How does reconnecting the phone affect what the user sees? Is there a risk of misleading the user with a frozen frame?
 2. **Make the phone stop the camera and the encoder when there is no client.** "Saves battery and heat, costs about 1 s on reconnect." Is that measured or assumed? How can the missing client be detected without false positives? What is the effect on the keyframe at connect time and on the latency of the first picture? How do we avoid flapping when the Frame Server opens and closes the camera?
@@ -52,9 +54,9 @@ Also propose items the earlier analysis **left out**, and say whether any of the
 
 ## Constraints
 
-- **License.** The reference is GPL-3.0 and our repository has no license. Do not propose copying its code. Propose independent reimplementations and say explicitly where there is a risk of contamination. Assess whether we should pick a license and which one.
-- **Scope and capacity.** We have one test machine and one phone. Every recommendation must say how it would be **tested** here.
-- **Targets.** Do not break what works: the Windows 10 path (`install.ps1`, the PnP package) was validated and may only be changed with the change recorded. Any change to `app/` must stay compatible with receivers that are already installed.
+- **License.** The reference is GPL-3.0 and our repository has no LICENSE file, so all rights are reserved by default. Do not propose copying its code. Reading the reference before writing an independent implementation is not a clean-room process: describe each idea and the observable behaviour from public documentation, not the reference's structure or expression, and say explicitly where there is a risk of contamination. Recommend whether we should pick a license, which one, and whether that choice conflicts with ever reusing GPL-3.0 code from the reference.
+- **Scope and capacity.** We have one test machine and one phone, and you have no access to either. Every recommendation must say how it would be **tested** here, and anything that depends on running or measuring must be labeled INFERRED or UNKNOWN, not VERIFIED.
+- **Targets.** Do not break what works on Windows 11. The Windows 10 path (`install.ps1`, the PnP/UMDF package) is **unverified**: it was not re-tested in the recent work and depends on driver signing, which is not solved (`ENGINEERING_NOTES.md`, section 4). Treat it as not working until proven otherwise; any change to it must be recorded, and it is at most a defer/drop candidate. Any change to `app/` must stay compatible with receivers that are already installed.
 - **Privacy.** Do not include personal data or credentials in your answer.
 
 ## Format of the answer
@@ -62,7 +64,7 @@ Also propose items the earlier analysis **left out**, and say whether any of the
 1. **Decision table:** for each candidate, value, cost (hours or days and the files touched), risk, dependencies, level of evidence (VERIFIED/INFERRED/UNKNOWN) and a **verdict** (do now, defer, drop).
 2. **Recommended order of execution**, with the reasoning.
 3. **For each "do now" item:** a design sketch, a **measurable** acceptance criterion and how to measure it.
-4. **Weaknesses in the earlier analysis** (at least 5) and what changed in the conclusions because of them.
+4. **Weaknesses in the earlier analysis** (every one you find, with evidence; none invented to fill a quota) and what changed in the conclusions because of them.
 5. **New items** you would add.
 6. **What you could not determine**, and what would be needed to find out.
 
