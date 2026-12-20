@@ -72,6 +72,11 @@ object Capabilities {
         return range.lower..range.upper
     }
 
+    /** EV per exposure compensation index (1/6 EV on most phones); 1 when the camera does not report it. */
+    fun exposureStep(context: Context, cameraId: String): Float =
+        characteristics(context, cameraId)
+            .get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat() ?: 1f
+
     /** Digital zoom (sensor crop). Capped at 8x so the frame does not turn blurry. */
     fun maxZoom(context: Context, cameraId: String): Float =
         minOf(characteristics(context, cameraId).get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f, 8f)

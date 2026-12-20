@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.Size
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.View
 import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
@@ -33,6 +34,8 @@ class SettingsSheet(
     private var presets: List<Preset> = emptyList()
     private var fpsOptions: List<Int> = emptyList()
     private var exposureMin = 0
+    private var exposureMax = 0
+    private var exposureStepEv = 1f
 
     init {
         dialog.setContentView(b.root)
@@ -49,9 +52,10 @@ class SettingsSheet(
         b.switchUsbOnly.isChecked = draft.usbOnly
 
         b.buttonClose.setOnClickListener { dialog.dismiss() }
+        b.buttonResetExposure.setOnClickListener { resetExposure() }
         b.seekExposure.onChanged { progress ->
             val index = exposureMin + progress
-            b.textExposure.text = index.toString()
+            renderExposure(index)
             setControls(draft.controls.copy(exposureIndex = index))
         }
         b.seekZoom.onChanged { progress ->
@@ -161,13 +165,30 @@ class SettingsSheet(
     private fun loadCameraControls(camId: String) {
         val exposure = Capabilities.exposureRange(context, camId)
         exposureMin = exposure.first
-        b.seekExposure.max = exposure.last - exposure.first
+        exposureMax = exposure.last
+        exposureStepEv = Capabilities.exposureStep(context, camId)
+        b.seekExposure.max = exposureMax - exposureMin
         b.seekExposure.progress = (draft.controls.exposureIndex - exposureMin).coerceIn(0, b.seekExposure.max)
-        b.textExposure.text = (exposureMin + b.seekExposure.progress).toString()
+        renderExposure(exposureMin + b.seekExposure.progress)
 
         b.seekZoom.max = ((Capabilities.maxZoom(context, camId) - 1f) * 10).roundToInt()
         syncZoomSeek()
         b.switchTorch.isEnabled = Capabilities.hasFlash(context, camId)
+    }
+
+    /** The index with 0 EV (0 on symmetric ranges, the nearest end otherwise). */
+    private fun zeroExposureIndex(): Int = 0.coerceIn(exposureMin, exposureMax)
+
+    /** Shows the exposure in EV and offers Reset only when it is not at 0 EV. */
+    private fun renderExposure(index: Int) {
+        val ev = index * exposureStepEv
+        val rounded = (Math.round(ev * 10f) / 10f) + 0f // + 0f turns -0.0 into 0.0
+        b.textExposure.text = if (rounded == 0f) "%.1f EV".format(0f) else "%+.1f EV".format(rounded)
+        b.buttonResetExposure.visibility = if (index == zeroExposureIndex()) View.GONE else View.VISIBLE
+    }
+
+    private fun resetExposure() {
+        b.seekExposure.progress = zeroExposureIndex() - exposureMin
     }
 
     /** With face follow, the minimum zoom is 1.5×: the crop needs slack to move. */

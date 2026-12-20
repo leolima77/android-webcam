@@ -21,6 +21,13 @@ They were done on the Mac on 2026-12-20 (branch `feat/android-release`). Remaini
    panel shows the 1080p chip selected from the start. On the POCO F4 the app now streams **1920×1080 at 30 fps**
    (12 Mbps) on a fresh install; the 4K maximum remains selectable. Existing installs keep their saved resolution.
 
+5. **Settings UI pass (owner request).** Camera, resolution and fps are Material 3 exposed dropdown menus
+   instead of chips; the restart footer note is gone; the live status overlay shows one line only (the detail
+   line remains for error guidance). Exposure is shown in EV (`index × CONTROL_AE_COMPENSATION_STEP`, e.g.
+   -0.5 EV instead of raw index -3) with a Reset action that returns to 0 EV; the button only appears when the
+   value is not 0 EV. The slider itself is still linear in Camera2 index units over the camera's whole range
+   (on the POCO F4, -24..+24 in 1/6 EV steps, i.e. ±4 EV), so 0 EV is the middle.
+
 ## Still open
 
 - **Publish the APK:** attach it to a GitHub release or upload to Google Play (Play App Signing, AAB via
