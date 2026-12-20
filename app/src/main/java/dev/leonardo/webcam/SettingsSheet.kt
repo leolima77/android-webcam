@@ -112,8 +112,12 @@ class SettingsSheet(
     /** Loads everything that depends on the chosen camera. Does not restart anything by itself. */
     private fun loadCamera(camId: String) {
         presets = resolutionPresets(Capabilities.sizes(context, camId))
-        val current = presets.indexOfFirst { it.size.width == draft.width && it.size.height == draft.height }
-            .coerceAtLeast(0)
+        // (0, 0) means the default preset; show 1080p as selected instead of the first (largest) chip.
+        val current = if (draft.width == 0 && draft.height == 0) {
+            presets.indexOfFirst { it.name == DEFAULT_PRESET }.coerceAtLeast(0)
+        } else {
+            presets.indexOfFirst { it.size.width == draft.width && it.size.height == draft.height }.coerceAtLeast(0)
+        }
         presets.getOrNull(current)?.let { draft = draft.copy(width = it.size.width, height = it.size.height) }
         fillChips(b.chipResolution, presets.map { it.label }, current) { i -> chooseResolution(camId, i) }
         loadFps(camId)

@@ -21,7 +21,7 @@ broadly tested. Read [Status](#status) before relying on it.
 
 | Part | State | Notes |
 |---|---|---|
-| Android app (`app/`) | Works on one phone (POCO F4). **Not published yet.** | An APK will be attached to the GitHub Releases page; until then build it from source. It has not been rebuilt since the repository was translated to English, and no automated tests or CI cover it. |
+| Android app (`app/`) | Works on one phone (POCO F4). **APK not published yet.** | Rebuilt after the English translation and run on the phone: streams 1920×1080 at 30 fps by default. A signed release APK is built with `./gradlew assembleRelease` ([docs/android-release.md](docs/android-release.md)); it is not attached to Releases yet. No CI covers the app; only the preset selection has unit tests. |
 | Windows 11 camera + installer (`windows-receiver/`) | **Works.** Pre-release on [Releases](https://github.com/leolima77/android-webcam/releases). | One PC (Intel graphics), seen in the Windows Camera app. Teams, Zoom and browsers are untested. The installer is **unsigned**. |
 | Windows 10 | **Not supported by the installer.** | A PnP driver path exists in the repo (`windows-receiver/install.ps1`) and an earlier session reported it working. It has not been re-verified and is not packaged. |
 | macOS receiver (`mac-receiver/`) | A window that shows the phone's video; OBS can capture it. | **No native camera** (that needs a signed system extension). Build from source; there is no installer. |
@@ -52,16 +52,16 @@ What this version does not do: output is fixed at 1280x720, 30 fps; USB only; no
 
 ### Android app
 
-**The APK is not published yet** (it will be attached to the GitHub Releases page). Until then:
+**The APK is not published yet** (it will be attached to the GitHub Releases page). Until then build it from source:
 
 ```sh
-./gradlew assembleDebug                                   # needs JDK 17 and the Android SDK
+./gradlew testDebugUnitTest assembleDebug                 # needs JDK 17 and the Android SDK
 adb install -r app/build/outputs/apk/debug/app-debug.apk  # a real phone: the emulator has no H.264 camera
 ```
 
-Android 8.0+ (API 26). The app asks only for the camera permission and shows a notification while streaming. Streaming
-starts by itself at the highest resolution the phone's encoder accepts; the settings button (bottom right) changes camera,
-resolution, fps, zoom, exposure, torch and stabilization. Close the app to stop.
+For a signed release APK (`./gradlew assembleRelease`) you also need a keystore; see [docs/android-release.md](docs/android-release.md). The keystore and its passwords are never committed.
+
+Android 8.0+ (API 26). The app asks for the camera permission (and notification permission on Android 13+) and shows a notification while streaming. Streaming starts by itself at the **1080p preset** (16:9 when the camera offers it, 1920×1080 on the POCO F4); the settings button (bottom right) changes camera, resolution (4K, 2K, 1080p, 720p, or the camera's maximum), fps, zoom, exposure, torch, stabilization and follow face. Close the app to stop.
 
 ### macOS
 
@@ -123,6 +123,7 @@ Documentation, and how far to trust each file:
 | [windows-receiver/README.md](windows-receiver/README.md) | Windows build, install, diagnose, measurement tools |
 | [windows-receiver/ENGINEERING_NOTES.md](windows-receiver/ENGINEERING_NOTES.md) | Problems found, measurements, what is **unproven**. The most honest document here |
 | [docs/releasing.md](docs/releasing.md) | How a release is made and what CI does not prove |
+| [docs/android-release.md](docs/android-release.md) | Android build, keystore setup, signed release APK and Play notes |
 | [docs/mac-session-pending.md](docs/mac-session-pending.md) | Work waiting for the Android/Mac toolchain |
 | `docs/*-prompt.md` | Working briefs written for AI sessions (a delivery plan, a review of a reference project). Context, not documentation; parts are already done |
 | `windows-receiver/PLAN.md` | Original Windows plan. Partly historical |
@@ -186,8 +187,9 @@ comments, UI strings, docs, commit messages) is in English.
 - Windows output is fixed at 1280x720 at 30 fps (the phone can send more; it is scaled down).
 - GPU decoding is used only on Intel graphics. On AMD and NVIDIA it falls back to software decoding (higher CPU at high
   phone resolutions); those GPUs are untested.
-- The phone's default is the highest resolution its encoder accepts (4000x2250 on the maintainer's phone), which is more
-  than the Windows output needs. A lower default is under consideration (`docs/mac-session-pending.md`).
+- The phone streams 1080p by default (1920×1080, 16:9 when the camera offers it). The 4K maximum (4000×2250 on the
+  maintainer's phone) can be chosen in the settings; it is more than the 720p Windows output needs and costs CPU on
+  machines without an Intel GPU.
 - "Follow face" is a digital crop, not a moving camera; digital zoom is limited to 8x; the maximum resolution depends on the
   phone's encoder (H.264 level 5.2).
 - If the phone goes to sleep the stream stops until the screen is woken.

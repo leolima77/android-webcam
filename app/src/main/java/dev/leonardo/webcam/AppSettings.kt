@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 /** User preferences. The app reopens with the last configuration. */
 data class Settings(
     val cameraId: String? = null,
-    /** 0 = highest resolution the encoder accepts. */
+    /** 0 = default preset: 1080p, 16:9 when the camera offers it. */
     val width: Int = 0,
     val height: Int = 0,
     val fps: Int = 30,
@@ -65,35 +65,53 @@ fun autoBitrateMbps(width: Int, height: Int, fps: Int): Int =
     (width.toDouble() * height * fps * 0.2 / 1_000_000).roundToInt().coerceIn(1, Capabilities.maxBitrateMbps())
 
 /** Resolution option shown to the user, such as "4K" or "1080p". */
-data class Preset(val label: String, val size: Size)
+data class Preset(val name: String, val size: Size) {
+    val label: String get() = "$name · ${size.width}×${size.height}"
+}
+
+/** Preset used by a fresh install and whenever the saved resolution is not available on the camera. */
+const val DEFAULT_PRESET = "1080p"
+
+private val PRESET_TARGETS = listOf(2160 to "4K", 1440 to "2K", 1080 to "1080p", 720 to "720p")
 
 /**
- * Reduces the camera's resolution list to 4K, 2K, 1080p and 720p.
- * For each target, picks the largest resolution near that height, preferring 16:9.
- * 4:3 sensors have no exact 2160 height, so the tolerance range accepts the closest one.
+ * Pure preset selection, free of Android types so it can be unit tested.
+ * For each target height, considers the sizes within -10%/+5% of it and picks the one whose aspect
+ * ratio is closest to 16:9; ties go to the largest area. The Windows receiver outputs 16:9, so a
+ * 20:9 mode (2400×1080) loses to a 16:9 one (1920×1080) when both exist. A 4:3 sensor has no exact
+ * 2160 height; the range accepts its closest mode (2592×1952 is within 10%).
+ * The -10% floor keeps a 1080-high mode out of the 2K target (1440×0.9 = 1296).
  */
-fun resolutionPresets(sizes: List<Size>): List<Preset> {
-    val targets = listOf(2160 to "4K", 1440 to "2K", 1080 to "1080p", 720 to "720p")
-    return targets.mapNotNull { (height, name) ->
-        sizes
-            .filter { it.height in (height * 0.75).toInt()..(height * 1.05).toInt() }
+internal fun choosePresets(candidates: List<Pair<Int, Int>>): List<Pair<String, Pair<Int, Int>>> =
+    PRESET_TARGETS.mapNotNull { (height, name) ->
+        candidates
+            .filter { (_, h) -> h in (height * 0.9).toInt()..(height * 1.05).toInt() }
             .minWithOrNull(
-                compareByDescending<Size> { it.width.toLong() * it.height }
-                    .thenBy { abs(it.width * 9 - it.height * 16) },
+                compareBy<Pair<Int, Int>> { (w, h) -> abs(w * 9 - h * 16).toDouble() / (h * 16) }
+                    .thenByDescending { (w, h) -> w.toLong() * h },
             )
-            ?.let { Preset("$name · ${it.width}×${it.height}", it) }
-    }.distinctBy { it.size }
-}
+            ?.let { name to it }
+    }.distinctBy { it.second }
+
+/** Reduces the camera's resolution list to 4K, 2K, 1080p and 720p, 16:9 preferred. */
+fun resolutionPresets(sizes: List<Size>): List<Preset> =
+    choosePresets(sizes.map { it.width to it.height }).map { (name, wh) -> Preset(name, Size(wh.first, wh.second)) }
+
+/** Default resolution for a fresh install: the 1080p preset, or the largest preset if there is none. */
+fun defaultPreset(sizes: List<Size>): Preset? =
+    resolutionPresets(sizes).let { presets -> presets.firstOrNull { it.name == DEFAULT_PRESET } ?: presets.firstOrNull() }
 
 /**
  * Converts the preferences into a valid configuration for this device.
- * If the saved camera or resolution no longer exists, uses the first available one (the largest).
+ * If the saved camera or resolution no longer exists, uses the default preset (1080p, or the largest
+ * available if the camera has no 1080p mode).
  */
 fun resolveStream(context: Context, s: Settings): StreamConfig? {
     val cameras = Capabilities.cameras(context)
     val camera = cameras.firstOrNull { it.id == s.cameraId } ?: cameras.firstOrNull() ?: return null
     val sizes = Capabilities.sizes(context, camera.id)
-    val size = sizes.firstOrNull { it.width == s.width && it.height == s.height } ?: sizes.firstOrNull() ?: return null
+    val saved = sizes.firstOrNull { it.width == s.width && it.height == s.height }
+    val size = saved ?: defaultPreset(sizes)?.size ?: sizes.firstOrNull() ?: return null
     val fpsOptions = Capabilities.fpsOptions(context, camera.id, size)
     val fps = if (s.fps in fpsOptions) s.fps else fpsOptions.lastOrNull { it <= 30 } ?: fpsOptions.firstOrNull() ?: return null
     val bitrate = if (s.bitrateMbps > 0) s.bitrateMbps else autoBitrateMbps(size.width, size.height, fps)
