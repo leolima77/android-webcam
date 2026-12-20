@@ -3,6 +3,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <d3d11.h>
+#include <dxgi.h>
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
@@ -188,15 +189,47 @@ struct HardwareContext {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IMFDXGIDeviceManager> manager;
+    UINT vendorId = 0;  // PCI vendor of the adapter this device was created on
 };
+
+constexpr UINT kVendorIntel = 0x8086;
+
+// PCI vendor id of the adapter behind a D3D11 device (0 when unknown). WEBCAM_TEST_VENDOR (hex) overrides
+// it so the vendor gate can be exercised on a machine that has only one kind of GPU; test use only.
+UINT adapterVendor(ID3D11Device* device) {
+    char text[16]{};
+    if (GetEnvironmentVariableA("WEBCAM_TEST_VENDOR", text, sizeof(text)) > 0) {
+        return static_cast<UINT>(std::strtoul(text, nullptr, 16));
+    }
+    ComPtr<IDXGIDevice> dxgiDevice;
+    ComPtr<IDXGIAdapter> adapter;
+    DXGI_ADAPTER_DESC desc{};
+    if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dxgiDevice))) &&
+        SUCCEEDED(dxgiDevice->GetAdapter(&adapter)) && SUCCEEDED(adapter->GetDesc(&desc))) {
+        return desc.VendorId;
+    }
+    return 0;
+}
 
 std::atomic<bool> hardwareBroken{false};
 
-HardwareContext* hardwareContext(std::string& why) {
+// Automatic mode only trusts the GPU path on Intel adapters: the chroma plane position of the decoder
+// texture was confirmed on Intel drivers only, and a wrong guess shows corrupt colour without any
+// error, so there would be no fallback. anyVendor (explicit "hardware" mode) skips that check.
+HardwareContext* hardwareContext(std::string& why, bool anyVendor) {
     static std::mutex mutex;
     static HardwareContext* context = nullptr;
     std::lock_guard lock(mutex);
-    if (context) return context;
+    auto gated = [&](HardwareContext* ready) -> HardwareContext* {
+        if (ready && !anyVendor && ready->vendorId != kVendorIntel) {
+            char id[16];
+            std::snprintf(id, sizeof(id), "0x%04X", ready->vendorId);
+            why = std::string("non-Intel GPU (vendor ") + id + ") is not validated; set Decoder=hardware to force it";
+            return nullptr;
+        }
+        return ready;
+    };
+    if (context) return gated(context);
     if (hardwareBroken) {
         why = "GPU decoding was disabled after an earlier failure";
         return nullptr;
@@ -226,21 +259,22 @@ HardwareContext* hardwareContext(std::string& why) {
         hardwareBroken = true;
         return nullptr;
     }
+    created->vendorId = adapterVendor(created->device.Get());
     context = created.release();
-    return context;
+    return gated(context);
 }
 
 class Decoder {
 public:
     // Throws if hardware was requested and cannot be set up.
-    Decoder(bool hardware, std::string& hardwareFailure) {
+    Decoder(bool hardware, std::string& hardwareFailure, bool anyVendor = true) {
         check(CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER,
                                IID_PPV_ARGS(&transform_)), "Create H.264 decoder");
         ComPtr<IMFAttributes> attributes;
         if (SUCCEEDED(transform_->GetAttributes(&attributes))) {
             attributes->SetUINT32(MF_LOW_LATENCY, TRUE);
             if (hardware) {
-                hardware_ = hardwareContext(hardwareFailure);
+                hardware_ = hardwareContext(hardwareFailure, anyVendor);
                 UINT32 aware = 0;
                 if (hardware_ && (FAILED(attributes->GetUINT32(MF_SA_D3D11_AWARE, &aware)) || !aware)) {
                     hardwareFailure = "the H.264 decoder is not D3D11 aware";
@@ -588,7 +622,7 @@ void receiveFrames(uint16_t port, std::stop_token stop, const FrameCallback& onF
         if (!softwareFromNowOn) {
             std::string why;
             try {
-                decoder.emplace(true, why);
+                decoder.emplace(true, why, mode == DecoderMode::Hardware);
                 say("decoder: GPU (D3D11/DXVA)");
                 return;
             } catch (const std::exception& error) {

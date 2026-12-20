@@ -1,7 +1,10 @@
 // Opens the "Webcam Android" system camera through Media Foundation, the way an app would, and reads
 // frames for N seconds. It exercises the whole path (phone, decoder, source DLL, Frame Server, reader).
 //
-//   camera-client.exe [seconds]
+//   camera-client.exe [seconds] [--save picture.bmp]
+//
+// --save writes the last frame it read as a 24-bit BMP (NV12 converted with BT.601 limited range, for a
+// quick look at what an application would receive; it is not a colour-accurate reference).
 //
 // Reports the delivery rate, the gap between consecutive frames (the pacing/judder) and the age of each
 // sample when it reaches the client (the source stamps a sample with the system clock when it builds it,
@@ -18,6 +21,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -28,6 +33,45 @@ using Microsoft::WRL::ComPtr;
 constexpr DWORD kFirstVideoStream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
 using Clock = std::chrono::steady_clock;
 
+uint8_t clampByte(int value) { return static_cast<uint8_t>(std::clamp(value, 0, 255)); }
+
+// NV12 (tightly packed: width*height luma, then interleaved UV at half resolution) to a bottom-up BMP.
+bool saveBmp(const wchar_t* path, const uint8_t* nv12, size_t size, unsigned width, unsigned height) {
+    if (size < static_cast<size_t>(width) * height * 3 / 2) return false;
+    const size_t rowBytes = (static_cast<size_t>(width) * 3 + 3) & ~static_cast<size_t>(3);
+    std::vector<uint8_t> pixels(rowBytes * height);
+    const uint8_t* chroma = nv12 + static_cast<size_t>(width) * height;
+    for (unsigned y = 0; y < height; ++y) {
+        uint8_t* row = &pixels[rowBytes * (height - 1 - y)];
+        for (unsigned x = 0; x < width; ++x) {
+            const int luma = 298 * (nv12[static_cast<size_t>(y) * width + x] - 16);
+            const size_t c = static_cast<size_t>(y / 2) * width + (x / 2) * 2;
+            const int u = chroma[c] - 128, v = chroma[c + 1] - 128;
+            row[x * 3 + 0] = clampByte((luma + 516 * u + 128) >> 8);
+            row[x * 3 + 1] = clampByte((luma - 100 * u - 208 * v + 128) >> 8);
+            row[x * 3 + 2] = clampByte((luma + 409 * v + 128) >> 8);
+        }
+    }
+    uint8_t header[54]{};
+    const uint32_t fileSize = static_cast<uint32_t>(sizeof(header) + pixels.size());
+    header[0] = 0x42; header[1] = 0x4D;
+    std::memcpy(header + 2, &fileSize, 4);
+    const uint32_t offset = sizeof(header), info = 40;
+    const uint16_t planes = 1, bits = 24;
+    std::memcpy(header + 10, &offset, 4);
+    std::memcpy(header + 14, &info, 4);
+    std::memcpy(header + 18, &width, 4);
+    std::memcpy(header + 22, &height, 4);
+    std::memcpy(header + 26, &planes, 2);
+    std::memcpy(header + 28, &bits, 2);
+    FILE* file = nullptr;
+    if (_wfopen_s(&file, path, L"wb") != 0 || !file) return false;
+    const bool ok = std::fwrite(header, 1, sizeof(header), file) == sizeof(header) &&
+                    std::fwrite(pixels.data(), 1, pixels.size(), file) == pixels.size();
+    std::fclose(file);
+    return ok;
+}
+
 double percentile(std::vector<double> values, double fraction) {
     if (values.empty()) return 0.0;
     std::sort(values.begin(), values.end());
@@ -37,7 +81,12 @@ double percentile(std::vector<double> values, double fraction) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    const int seconds = argc > 1 ? _wtoi(argv[1]) : 30;
+    int seconds = 30;
+    const wchar_t* savePath = nullptr;
+    for (int i = 1; i < argc; ++i) {
+        if (std::wcscmp(argv[i], L"--save") == 0 && i + 1 < argc) savePath = argv[++i];
+        else seconds = _wtoi(argv[i]);
+    }
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     MFStartup(MF_VERSION);
 
@@ -86,6 +135,7 @@ int wmain(int argc, wchar_t** argv) {
     const auto start = Clock::now();
     auto last = start;
     LONGLONG firstStamp = -1, lastStamp = 0;
+    ComPtr<IMFSample> lastSample;
     while (std::chrono::duration<double>(Clock::now() - start).count() < seconds) {
         DWORD flags = 0;
         LONGLONG stamp = 0;
@@ -102,6 +152,7 @@ int wmain(int argc, wchar_t** argv) {
         ages.push_back(static_cast<double>(MFGetSystemTime() - stamp) / 10000.0);
         if (firstStamp < 0) firstStamp = stamp;
         lastStamp = stamp;
+        if (savePath) lastSample = sample;
         ++frames;
     }
     const double elapsed = std::chrono::duration<double>(Clock::now() - start).count();
@@ -110,6 +161,19 @@ int wmain(int argc, wchar_t** argv) {
                 percentile(gaps, .99), percentile(gaps, 1));
     std::printf("sample age on arrival ms: p50=%.1f p95=%.1f max=%.1f\n", percentile(ages, .5), percentile(ages, .95),
                 percentile(ages, 1));
+    if (savePath) {
+        bool saved = false;
+        ComPtr<IMFMediaBuffer> buffer;
+        if (lastSample && SUCCEEDED(lastSample->ConvertToContiguousBuffer(&buffer))) {
+            BYTE* bytes = nullptr;
+            DWORD length = 0;
+            if (SUCCEEDED(buffer->Lock(&bytes, nullptr, &length))) {
+                saved = saveBmp(savePath, bytes, length, width, height);
+                buffer->Unlock();
+            }
+        }
+        std::wprintf(L"%s %s\n", saved ? L"saved" : L"could not save", savePath);
+    }
     std::printf("stream clock span %.2fs\n", static_cast<double>(lastStamp - firstStamp) / 1e7);
     source->Shutdown();
     MFShutdown();
