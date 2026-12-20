@@ -45,19 +45,18 @@ It loads the DLL in-process, exercises both the media-source path and the `IMFAc
 
 ## Windows 11 (build 22000 or later): validated
 
-`virtual-camera.exe` registers the source's CLSID in HKLM and creates a system-lifetime software camera with `MFCreateVirtualCamera`. It does not need a driver package. Run it from an elevated prompt, with the DLL in a location the Frame Server (a service) can read, such as `C:\Program Files\AndroidWebcam\`, not a user profile folder:
+`install-win11.ps1` installs the camera and `uninstall-win11.ps1` removes it. Run them from a normal PowerShell prompt in this folder; each asks for elevation once (one UAC prompt) and logs to `%ProgramData%\AndroidWebcam\`:
 
 ```powershell
-# elevated
-New-Item -ItemType Directory -Force 'C:\Program Files\AndroidWebcam'
-Copy-Item .\build\webcam-source.dll 'C:\Program Files\AndroidWebcam\' -Force
-.\build\virtual-camera.exe install 'C:\Program Files\AndroidWebcam\webcam-source.dll'
-.\build\virtual-camera.exe remove      # undo the camera and the registration
+.\build.cmd
+.\install-win11.ps1 -DryRun    # optional: show the current state and the plan, change nothing
+.\install-win11.ps1            # copy to C:\Program Files\AndroidWebcam and create the camera
+.\uninstall-win11.ps1          # remove the camera, the HKLM registration and the files
 ```
 
-To update an installed DLL, stop the `FrameServer` service first (it keeps the DLL loaded), copy, and let it start again on demand.
+The installer copies `webcam-source.dll` and `virtual-camera.exe` to a folder the Frame Server (a service) can read, runs `virtual-camera.exe install` (it registers the source's CLSID in HKLM and creates a system-lifetime software camera with `MFCreateVirtualCamera`, with no driver package) and checks that Windows lists the camera. It is safe to repeat: an identical DLL is not copied again, a different one replaces the old DLL after a backup, and on failure it rolls back (it restores the previous DLL, or removes the camera, the registration and the files of a fresh install). If a camera app holds the DLL, it stops the `FrameServer` service, which restarts on demand, and retries; if it cannot, close Teams, the Camera app and browsers and run it again. Windows 10 uses `install.ps1`, which this does not touch.
 
-Validated on Windows 11 25H2 (build 26200): the camera appears in the Camera app and shows the phone's video; without a phone it shows a test pattern. Not yet validated: Teams, Zoom and browsers, surviving a reboot, and `remove`.
+Validated on Windows 11 25H2 (build 26200): the camera appears in the Camera app and shows the phone's video; without a phone it shows a test pattern. The two scripts were run for real on that machine: upgrade over an existing install, uninstall (camera gone, HKLM key gone, files gone, repeatable) and fresh install. Not yet validated: Teams, Zoom and browsers, surviving a reboot, and the fresh-install rollback path (it only ran for the upgrade case, when the first attempt failed to stop the service and restored the DLL).
 
 Notes from bringing it up, in case it regresses:
 
