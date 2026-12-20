@@ -147,6 +147,54 @@ void run(const char* path, const char* dumpPath) {
                 samples, monotonic ? "yes" : "no", fps);
     if (!monotonic) throw std::runtime_error("Timestamps are not monotonic");
 
+    // Second client on a source that is still active. When the Camera app closes, the Frame Server only
+    // sets the stream to STOPPED; when an app opens the camera again it calls Start on the same source.
+    // The source must answer with MEUpdatedStream, a new MEStreamStarted and MESourceStarted, and
+    // sample requests must work again. Without this the Frame Server waits about 20 s and then crashes.
+    {
+        ComPtr<IMFMediaStream2> stream2;
+        check(stream.As(&stream2), "IMFMediaStream2 QI");
+        check(stream2->SetStreamState(MF_STREAM_STATE_STOPPED), "SetStreamState(STOPPED)");
+        check(source->Start(presentation.Get(), nullptr, nullptr), "Start (second client)");
+
+        bool updated = false, newStream = false, sourceStarted = false;
+        const auto sourceDeadline = std::chrono::steady_clock::now() + 5s;
+        while (!sourceStarted) {
+            if (std::chrono::steady_clock::now() > sourceDeadline) throw std::runtime_error("Second Start: no MESourceStarted");
+            ComPtr<IMFMediaEvent> event;
+            const HRESULT hr = source->GetEvent(MF_EVENT_FLAG_NO_WAIT, &event);
+            if (hr == MF_E_NO_EVENTS_AVAILABLE) { Sleep(5); continue; }
+            check(hr, "Source GetEvent (second Start)");
+            MediaEventType eventType{};
+            check(event->GetType(&eventType), "GetType");
+            if (eventType == MEUpdatedStream) updated = true;
+            else if (eventType == MENewStream) newStream = true;
+            else if (eventType == MESourceStarted) sourceStarted = true;
+        }
+        if (newStream || !updated) throw std::runtime_error("Second Start must announce the stream with MEUpdatedStream");
+
+        bool streamStarted = false;
+        unsigned again = 0;
+        const unsigned wantedAgain = 15;
+        for (unsigned i = 0; i < wantedAgain; ++i) check(stream->RequestSample(nullptr), "RequestSample (second client)");
+        const auto streamDeadline = std::chrono::steady_clock::now() + 10s;
+        while (!streamStarted || again < wantedAgain) {
+            if (std::chrono::steady_clock::now() > streamDeadline) {
+                throw std::runtime_error("Second Start: streamStarted=" + std::to_string(streamStarted) +
+                                         " samples=" + std::to_string(again));
+            }
+            ComPtr<IMFMediaEvent> event;
+            const HRESULT hr = stream->GetEvent(MF_EVENT_FLAG_NO_WAIT, &event);
+            if (hr == MF_E_NO_EVENTS_AVAILABLE) { Sleep(5); continue; }
+            check(hr, "Stream GetEvent (second Start)");
+            MediaEventType eventType{};
+            check(event->GetType(&eventType), "GetType");
+            if (eventType == MEStreamStarted) streamStarted = true;
+            else if (eventType == MEMediaSample) ++again;
+        }
+        std::printf("Second Start on an active source: MEUpdatedStream, MEStreamStarted and %u samples\n", again);
+    }
+
     check(source->Stop(), "Stop");
     check(source->Shutdown(), "Shutdown");
     stream.Reset();

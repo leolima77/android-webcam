@@ -21,6 +21,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <string>
 #include <stop_token>
 #include <thread>
 #include <vector>
@@ -43,16 +45,33 @@ constexpr DWORD frameBytes = kWidth * kHeight * 3 / 2;
 constexpr LONGLONG frameDuration = 10'000'000LL / kFps;  // 100 ns units
 std::atomic<long> liveObjects{0};
 
-// Diagnostic trace, compiled in only with /DWEBCAM_TRACE. The Frame Server runs as a service, so the
-// log goes to C:\Users\Public (writable by services): C:\Users\Public\awebcam-trace.log.
-#ifndef WEBCAM_TRACE
-void trace(const char*, const GUID* = nullptr, const GUID* = nullptr, long = 0) {}
-#else
+// Diagnostic trace, switched on at run time with no rebuild and no admin rights: create the file
+// C:\Users\Public\awebcam-trace.enable and the DLL logs to C:\Users\Public\awebcam-trace.log (services
+// can write there); delete the enable file to stop. The enable file is checked once per second and the
+// log is rotated at 8 MB.
+bool traceEnabled() {
+    static std::atomic<ULONGLONG> nextCheck{0};
+    static std::atomic<bool> enabled{false};
+    const ULONGLONG now = GetTickCount64();
+    if (now >= nextCheck.load()) {
+        enabled = GetFileAttributesW(L"C:\\Users\\Public\\awebcam-trace.enable") != INVALID_FILE_ATTRIBUTES;
+        nextCheck = now + 1000;
+    }
+    return enabled;
+}
+
 void trace(const char* what, const GUID* a = nullptr, const GUID* b = nullptr, long value = 0) {
+    if (!traceEnabled()) return;
     static std::mutex traceMutex;
     std::lock_guard lock(traceMutex);
+    constexpr const char* path = "C:\\Users\\Public\\awebcam-trace.log";
     FILE* file = nullptr;
-    if (fopen_s(&file, "C:\\Users\\Public\\awebcam-trace.log", "a") != 0 || !file) return;
+    if (fopen_s(&file, path, "a") != 0 || !file) return;
+    if (_ftelli64(file) > 8LL * 1024 * 1024) {
+        fclose(file);
+        MoveFileExA(path, "C:\\Users\\Public\\awebcam-trace.old.log", MOVEFILE_REPLACE_EXISTING);
+        if (fopen_s(&file, path, "a") != 0 || !file) return;
+    }
     SYSTEMTIME t;
     GetLocalTime(&t);
     char first[64] = "", second[64] = "";
@@ -62,11 +81,27 @@ void trace(const char* what, const GUID* a = nullptr, const GUID* b = nullptr, l
     };
     format(a, first);
     format(b, second);
-    fprintf(file, "%02d:%02d:%02d.%03d pid=%lu tid=%lu %s %s %s 0x%lX\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds,
-            GetCurrentProcessId(), GetCurrentThreadId(), what, first, second, static_cast<unsigned long>(value));
+    fprintf(file, "%02d:%02d:%02d.%03d pid=%lu tid=%lu %s %s %s %ld\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds,
+            GetCurrentProcessId(), GetCurrentThreadId(), what, first, second, value);
     fclose(file);
 }
-#endif
+
+void trace(const std::string& text) { trace(text.c_str()); }
+
+// True the first time each key is seen: keeps repetitive calls (QueryInterface, KsProperty) out of the log.
+bool firstTime(const std::string& key) {
+    static std::mutex seenMutex;
+    static std::set<std::string> seen;
+    std::lock_guard lock(seenMutex);
+    return seen.insert(key).second;
+}
+
+std::string guidText(const GUID& g) {
+    char text[64];
+    sprintf_s(text, "{%08lX-%04hX-%04hX-%02X%02X-%02X%02X%02X%02X%02X%02X}", g.Data1, g.Data2, g.Data3, g.Data4[0],
+              g.Data4[1], g.Data4[2], g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
+    return text;
+}
 
 using Nv12Buffer = std::vector<uint8_t>;
 
@@ -116,20 +151,24 @@ Nv12Buffer toCanvas(const webcam::Nv12Frame& frame) {
     const unsigned originX = ((kWidth - drawWidth) / 2) & ~1u;
     const unsigned originY = ((kHeight - drawHeight) / 2) & ~1u;
 
+    // Source column for every output column, computed once instead of a division per pixel.
+    std::vector<unsigned> lumaColumn(drawWidth);
+    for (unsigned dx = 0; dx < drawWidth; ++dx) lumaColumn[dx] = static_cast<unsigned>(static_cast<size_t>(dx) * frame.width / drawWidth);
+    std::vector<unsigned> chromaColumn(drawWidth / 2);
+    for (unsigned cx = 0; cx < drawWidth / 2; ++cx) chromaColumn[cx] = (2 * cx * frame.width / drawWidth) & ~1u;
+
     for (unsigned dy = 0; dy < drawHeight; ++dy) {
         const unsigned sy = dy * frame.height / drawHeight;
         const uint8_t* source = frame.luma + static_cast<size_t>(sy) * frame.stride;
         uint8_t* target = luma + static_cast<size_t>(originY + dy) * kWidth + originX;
-        for (unsigned dx = 0; dx < drawWidth; ++dx) {
-            target[dx] = source[static_cast<size_t>(dx) * frame.width / drawWidth];
-        }
+        for (unsigned dx = 0; dx < drawWidth; ++dx) target[dx] = source[lumaColumn[dx]];
     }
     for (unsigned cy = 0; cy < drawHeight / 2; ++cy) {
         const unsigned sy = (2 * cy) * frame.height / drawHeight;
         const uint8_t* source = frame.chroma + static_cast<size_t>(sy / 2) * frame.stride;
         uint8_t* target = chroma + static_cast<size_t>(originY / 2 + cy) * kWidth + originX;
         for (unsigned cx = 0; cx < drawWidth / 2; ++cx) {
-            const unsigned sx = (2 * cx * frame.width / drawWidth) & ~1u;
+            const unsigned sx = chromaColumn[cx];
             target[2 * cx] = source[sx];
             target[2 * cx + 1] = source[sx + 1];
         }
@@ -180,7 +219,7 @@ public:
             AddRef();
             return S_OK;
         }
-        trace("Stream.QI unsupported", &riid);
+        if (firstTime(std::string("Stream.QI") + guidText(riid))) trace("Stream.QI unsupported", &riid);
         *object = nullptr;
         return E_NOINTERFACE;
     }
@@ -219,7 +258,8 @@ public:
     STDMETHODIMP RequestSample(IUnknown* token) override {
         std::lock_guard lock(mutex_);
         if (!owner_) return MF_E_SHUTDOWN;
-        trace("Stream.RequestSample", nullptr, nullptr, static_cast<long>(tokens_.size()));
+        lastRequestTicks_.store(steady_clock::now().time_since_epoch().count());
+        if (++requests_ % 300 == 1) trace("Stream.RequestSample count", nullptr, nullptr, static_cast<long>(requests_.load()));
         tokens_.emplace_back(token);
         return S_OK;
     }
@@ -229,6 +269,7 @@ public:
         std::lock_guard lock(mutex_);
         if (!owner_) return MF_E_SHUTDOWN;
         trace("Stream.SetStreamState", nullptr, nullptr, static_cast<long>(state));
+        if (state != MF_STREAM_STATE_RUNNING) tokens_.clear();  // a stopped or paused stream owes no samples
         state_ = state;
         return S_OK;
     }
@@ -253,10 +294,21 @@ public:
 
     void start() {
         std::lock_guard lock(mutex_);
-        if (running_ || !owner_) return;
-        running_ = true;
+        if (!owner_) return;
+        lastRequestTicks_.store(steady_clock::now().time_since_epoch().count());
         PROPVARIANT empty;
         PropVariantInit(&empty);
+        if (running_) {
+            // Start on a source that is still active: an app opened the camera again after the previous
+            // one closed (the Frame Server only set the stream to STOPPED). The Frame Server waits for a
+            // fresh MEStreamStarted and, if it never comes, crashes itself after about 20 seconds.
+            tokens_.clear();  // requests made for the previous client are void
+            trace("Stream.restart: announcing MEStreamStarted again");
+            events_->QueueEventParamVar(MEStreamStarted, GUID_NULL, S_OK, &empty);
+            return;
+        }
+        running_ = true;
+        trace("Stream.start");
         events_->QueueEventParamVar(MEStreamStarted, GUID_NULL, S_OK, &empty);
         worker_ = std::jthread([this](std::stop_token stop) { run(stop); });
         phone_ = std::jthread([this](std::stop_token stop) { receivePhone(stop); });
@@ -275,10 +327,14 @@ public:
             PropVariantInit(&empty);
             events_->QueueEventParamVar(MEStreamStopped, GUID_NULL, S_OK, &empty);
         }
+        const auto began = steady_clock::now();
+        trace("Stream.halt begin");
         for (std::jthread* thread : {&worker, &phone}) {
             thread->request_stop();
             if (thread->joinable()) thread->join();
         }
+        trace("Stream.halt end", nullptr, nullptr,
+              static_cast<long>(duration_cast<milliseconds>(steady_clock::now() - began).count()));
     }
 
     void detach() {
@@ -289,23 +345,52 @@ public:
     }
 
 private:
+    // The Frame Server keeps pulling frames only while some app uses the camera. The phone accepts one
+    // client at a time, so the connection is held only while samples are being requested and released
+    // after idleLimit without any request (another client, such as the preview, can then use the phone).
+    bool demanded() const {
+        const auto lastRequest = steady_clock::time_point(steady_clock::duration(lastRequestTicks_.load()));
+        return steady_clock::now() - lastRequest < idleLimit;
+    }
+
     // Keeps the latest phone frame (letterboxed) for the pacing thread. Reconnects every second.
     void receivePhone(std::stop_token stop) {
+        webcam::ReceiveOptions options;
+        options.log = [](const std::string& text) { trace("Phone: " + text); };
+        bool idleLogged = false;
+        std::string lastError;
         while (!stop.stop_requested()) {
+            if (!demanded()) {
+                if (!idleLogged) {
+                    trace("Stream.idle: no sample requests, phone released");
+                    idleLogged = true;
+                    std::lock_guard lock(frameMutex_);
+                    latest_.reset();
+                }
+                std::this_thread::sleep_for(200ms);
+                continue;
+            }
+            if (idleLogged) trace("Stream.active again: reconnecting to the phone");
+            idleLogged = false;
             try {
                 webcam::receiveFrames(phonePort, stop, [this, stop](const webcam::Nv12Frame& frame) {
-                    if (stop.stop_requested()) return false;
+                    if (stop.stop_requested() || !demanded()) return false;
                     auto canvas = std::make_shared<Nv12Buffer>(toCanvas(frame));
                     std::lock_guard lock(frameMutex_);
                     latest_ = std::move(canvas);
+                    ++phoneFrames_;
                     return true;
-                });
-            } catch (const std::exception&) {
+                }, options);
+            } catch (const std::exception& error) {
                 // No phone or a dropped link: fall back to the placeholder until the next attempt.
+                if (lastError != error.what()) {
+                    lastError = error.what();
+                    trace("Phone: " + lastError);
+                }
                 std::lock_guard lock(frameMutex_);
                 latest_.reset();
             }
-            for (int i = 0; i < 10 && !stop.stop_requested(); ++i) std::this_thread::sleep_for(100ms);
+            for (int i = 0; i < 10 && !stop.stop_requested() && demanded(); ++i) std::this_thread::sleep_for(100ms);
         }
     }
 
@@ -340,6 +425,16 @@ private:
                     trace("Stream.makeSample failed");
                 }
             }
+            if (token) ++delivered_;
+            if (index % 150 == 0) {
+                size_t waiting = 0;
+                {
+                    std::lock_guard lock(mutex_);
+                    waiting = tokens_.size();
+                }
+                trace("Stream.stats samples=" + std::to_string(delivered_) + " phoneFrames=" + std::to_string(phoneFrames_.load()) +
+                      " tokensWaiting=" + std::to_string(waiting) + " requests=" + std::to_string(requests_.load()));
+            }
             ++index;
             next += period;
             const auto now = steady_clock::now();
@@ -357,6 +452,11 @@ private:
     ComPtr<IMFAttributes> attributes_;
     std::jthread worker_;
     std::jthread phone_;
+    static constexpr auto idleLimit = 8s;
+    std::atomic<long long> lastRequestTicks_{0};
+    std::atomic<uint64_t> requests_{0};
+    std::atomic<uint64_t> phoneFrames_{0};
+    uint64_t delivered_ = 0;
     bool running_ = false;
     MF_STREAM_STATE state_ = MF_STREAM_STATE_STOPPED;
     std::mutex frameMutex_;
@@ -429,7 +529,7 @@ public:
             AddRef();
             return S_OK;
         }
-        trace("Source.QI unsupported", &riid);
+        if (firstTime(std::string("Source.QI") + guidText(riid))) trace("Source.QI unsupported", &riid);
         *object = nullptr;
         return E_NOINTERFACE;
     }
@@ -489,10 +589,11 @@ public:
         ComPtr<IMFStreamDescriptor> streamDescriptor;
         RETURN_IF_FAILED(presentation->GetStreamDescriptorByIndex(0, &selected, &streamDescriptor));
         if (!selected) return S_OK;
-        if (!streamAnnounced_) {
-            RETURN_IF_FAILED(events_->QueueEventParamUnk(MENewStream, GUID_NULL, S_OK, stream_.Get()));
-            streamAnnounced_ = true;
-        }
+        // The first Start announces the stream; any later Start on the same source (another client)
+        // reports it as updated, as the media source contract requires.
+        RETURN_IF_FAILED(events_->QueueEventParamUnk(streamAnnounced_ ? MEUpdatedStream : MENewStream, GUID_NULL, S_OK,
+                                                     stream_.Get()));
+        streamAnnounced_ = true;
         stream_->start();
         PROPVARIANT empty;
         PropVariantInit(&empty);
@@ -543,7 +644,7 @@ public:
 
     // IMFGetService: no services offered, as in the Microsoft sample.
     STDMETHODIMP GetService(REFGUID service, REFIID riid, LPVOID* object) override {
-        trace("Source.GetService", &service, &riid);
+        if (firstTime("Svc" + guidText(service) + guidText(riid))) trace("Source.GetService", &service, &riid);
         if (!object) return E_POINTER;
         *object = nullptr;
         return MF_E_UNSUPPORTED_SERVICE;
@@ -551,7 +652,7 @@ public:
 
     // IKsControl: no custom properties, methods or events in phase 2.
     STDMETHODIMP KsProperty(PKSPROPERTY property, ULONG, LPVOID, ULONG, ULONG* bytesReturned) override {
-        if (property) trace("Source.KsProperty", &property->Set, nullptr, static_cast<long>(property->Id));
+        if (property && firstTime("Ks" + guidText(property->Set) + std::to_string(property->Id))) trace("Source.KsProperty", &property->Set, nullptr, static_cast<long>(property->Id));
         if (bytesReturned) *bytesReturned = 0;
         return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
     }
@@ -612,7 +713,7 @@ public:
             AddRef();
             return S_OK;
         }
-        trace("Activator.QI unsupported", &riid);
+        if (firstTime(std::string("Activator.QI") + guidText(riid))) trace("Activator.QI unsupported", &riid);
         *object = nullptr;
         return E_NOINTERFACE;
     }

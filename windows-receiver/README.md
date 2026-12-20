@@ -56,14 +56,38 @@ It loads the DLL in-process, exercises both the media-source path and the `IMFAc
 
 The installer copies `webcam-source.dll` and `virtual-camera.exe` to a folder the Frame Server (a service) can read, runs `virtual-camera.exe install` (it registers the source's CLSID in HKLM and creates a system-lifetime software camera with `MFCreateVirtualCamera`, with no driver package) and checks that Windows lists the camera. It is safe to repeat: an identical DLL is not copied again, a different one replaces the old DLL after a backup, and on failure it rolls back (it restores the previous DLL, or removes the camera, the registration and the files of a fresh install). If a camera app holds the DLL, it stops the `FrameServer` service, which restarts on demand, and retries; if it cannot, close Teams, the Camera app and browsers and run it again. Windows 10 uses `install.ps1`, which this does not touch.
 
-Validated on Windows 11 25H2 (build 26200): the camera appears in the Camera app and shows the phone's video; without a phone it shows a test pattern. The two scripts were run for real on that machine: upgrade over an existing install, uninstall (camera gone, HKLM key gone, files gone, repeatable) and fresh install. Not yet validated: Teams, Zoom and browsers, surviving a reboot, and the fresh-install rollback path (it only ran for the upgrade case, when the first attempt failed to stop the service and restored the DLL).
+Validated on Windows 11 25H2 (build 26200): the camera appears in the Camera app and shows the phone's video; without a phone it shows a test pattern. The two scripts were run for real on that machine: upgrade over an existing install, uninstall (camera gone, HKLM key gone, files gone, repeatable) and fresh install. The camera survives a reboot without reinstalling (the `adb forward` does not; see below). The Camera app was closed and reopened five times in a row with the Frame Server staying up. Not yet validated: Teams, Zoom and browsers, and the fresh-install rollback path (it only ran for the upgrade case, when the first attempt failed to stop the service and restored the DLL).
 
 Notes from bringing it up, in case it regresses:
 
 - `MFCreateVirtualCamera` is exported by `mfsensorgroup.dll`, not `mf.dll`.
 - The Frame Server creates the registered CLSID as an `IMFActivate` and calls `ActivateObject` to get the media source; the stream must implement `IMFMediaStream2`.
 - Samples must be stamped with the system clock (`MFGetSystemTime`) and carry `MFSampleExtension_DeviceTimestamp`. With relative timestamps starting at 0 the Frame Server discards every frame and, about 20 seconds after `Start`, the `FrameServer` service crashes (fail-fast `0xcfffffff`).
-- Build with `/DWEBCAM_TRACE` to log every call the Frame Server makes into the source to `C:\Users\Public\awebcam-trace.log` (services can write there). It is off by default.
+- When an app closes the camera, the Frame Server only sets the stream to `STOPPED`; when an app opens it again it calls `Start` on the same source. The source must answer that second `Start` with `MEUpdatedStream` and a new `MEStreamStarted`. Without them the Frame Server waits about 20 seconds and crashes itself (the same `0xcfffffff`). `source-selftest.exe` covers this case.
+
+## Picture delay, CPU use and the phone's resolution
+
+The phone sends H.264 at the resolution chosen in its settings, and the PC decodes all of it, although the system camera is always 1280×720. The software decoder cannot keep up with very large frames: at 2592×1952 it managed 16-21 fps (and fell to ~8 fps when the laptop got hot) while the phone sent 30, so the picture delay grew by about half a second per second, up to several seconds. Three things now prevent that:
+
+- **GPU decoding** (D3D11/DXVA), used when it works and falling back to the software decoder when it does not. At 2400×1080 it takes 2-5% of a CPU core instead of 52-64%. To force a mode, set the environment variable `WEBCAM_DECODER` or, for the Frame Server service, the string value `Decoder` in `HKLM\SOFTWARE\AndroidWebcam` to `auto`, `software` or `hardware`.
+- **Bounded delay.** A separate thread reads the socket, so a slow decoder cannot back the TCP stream up. If more than 8 packets wait for the decoder, it skips ahead to the newest keyframe in the queue (the encoder sends one every second). The delay stays around a tenth of a second instead of growing; the cost is a visible jump when the PC really cannot keep up.
+- **The phone is released when nothing uses the camera.** The Android app serves one client at a time and a new client replaces the old one, so the source holds the connection only while the Frame Server is requesting frames and lets go 8 seconds after the last request. That also lets the preview (`webcam-android.exe`) or a test tool use the phone while no app has the camera open.
+
+1080p or 720p on the phone is still the sensible choice: the output is 720p anyway and a lower resolution uses less battery, heat and USB bandwidth.
+
+## Diagnosing the camera
+
+The Frame Server runs the source inside a service, so there is no console. To log what it does, create the marker file (no administrator rights needed) and use the camera:
+
+```powershell
+New-Item C:\Users\Public\awebcam-trace.enable -ItemType File   # start logging
+Get-Content C:\Users\Public\awebcam-trace.log -Tail 50          # read it
+Remove-Item C:\Users\Public\awebcam-trace.enable                # stop logging
+```
+
+The log records the source's lifecycle (`Source.Start`, `Stream.start`, `Stream.restart`, `Stream.idle`, `Source.Shutdown`), the phone connection and the decoder in use, the `SetStreamState` calls and, every five seconds, `Stream.stats` (samples delivered, phone frames received, requests from the Frame Server). It rotates at 8 MB. To find a Frame Server crash, look for `Application Error` events for `svchost.exe_FrameServer` and read the last lines of the log before it.
+
+`.\build\webcam-android.exe --probe 300` decodes 300 frames and reports the resolution and rate; use it with no app holding the camera.
 
 ## Windows 10 22H2 (build 19045): driver status
 
