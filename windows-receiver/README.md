@@ -73,7 +73,11 @@ The phone sends H.264 at the resolution chosen in its settings, and the PC decod
 - **Bounded delay.** A separate thread reads the socket, so a slow decoder cannot back the TCP stream up. If more than 8 packets wait for the decoder, it skips ahead to the newest keyframe in the queue (the encoder sends one every second). The delay stays around a tenth of a second instead of growing; the cost is a visible jump when the PC really cannot keep up.
 - **The phone is released when nothing uses the camera.** The Android app serves one client at a time and a new client replaces the old one, so the source holds the connection only while the Frame Server is requesting frames and lets go 8 seconds after the last request. That also lets the preview (`webcam-android.exe`) or a test tool use the phone while no app has the camera open.
 
+- **Even frame pacing.** Frames are handed to the Frame Server from a high-resolution timer. With the default system timer (about 15.6 ms ticks) the gap between frames alternated between 32 and 47 ms; it is now 33.3 ms with a 99th percentile of 34 ms.
+
 1080p or 720p on the phone is still the sensible choice: the output is 720p anyway and a lower resolution uses less battery, heat and USB bandwidth.
+
+These numbers come from one laptop and one phone, and several are weaker than they look. `ENGINEERING_NOTES.md` has the measurements, the problems found, what is not proven and what to do next; read its section 4 before relying on any of this.
 
 ## Diagnosing the camera
 
@@ -88,6 +92,11 @@ Remove-Item C:\Users\Public\awebcam-trace.enable                # stop logging
 The log records the source's lifecycle (`Source.Start`, `Stream.start`, `Stream.restart`, `Stream.idle`, `Source.Shutdown`), the phone connection and the decoder in use, the `SetStreamState` calls and, every five seconds, `Stream.stats` (samples delivered, phone frames received, requests from the Frame Server). It rotates at 8 MB. To find a Frame Server crash, look for `Application Error` events for `svchost.exe_FrameServer` and read the last lines of the log before it.
 
 `.\build\webcam-android.exe --probe 300` decodes 300 frames and reports the resolution and rate; use it with no app holding the camera.
+
+`build.cmd` also builds two measurement tools (sources in `tools\`):
+
+- `build\latency-probe.exe [frames] [--queue N] [--slow-ms N]` decodes the phone's stream with the same code as the camera and prints how far the picture falls behind real time and how much CPU it takes. It needs the phone to itself: close every app that uses the camera and wait about 10 seconds first.
+- `build\camera-client.exe [seconds]` opens the "Webcam Android" camera like an app would and reports the delivery rate, the spacing between frames and the age of each sample.
 
 ## Windows 10 22H2 (build 19045): driver status
 

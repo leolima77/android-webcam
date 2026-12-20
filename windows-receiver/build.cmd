@@ -35,4 +35,12 @@ cl /nologo /std:c++20 /utf-8 /EHsc /W4 /WX /O2 /DUNICODE /D_UNICODE ^
     /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /Fobuild\ ^
     win11\virtual-camera.cpp /Febuild\virtual-camera.exe ^
     /link mfplat.lib mfuuid.lib ole32.lib advapi32.lib || exit /b 1
+cl /nologo /std:c++20 /utf-8 /EHsc /W4 /WX /O2 /DUNICODE /D_UNICODE ^
+    /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /Fobuild\ ^
+    tools\latency-probe.cpp receiver.cpp /Febuild\latency-probe.exe ^
+    /link mfplat.lib mfuuid.lib wmcodecdspuuid.lib ole32.lib ws2_32.lib d3d11.lib advapi32.lib || exit /b 1
+cl /nologo /std:c++20 /utf-8 /EHsc /W4 /WX /O2 /DUNICODE /D_UNICODE ^
+    /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /Fobuild\ ^
+    tools\camera-client.cpp /Febuild\camera-client.exe ^
+    /link mf.lib mfplat.lib mfreadwrite.lib mfuuid.lib ole32.lib || exit /b 1
 exit /b %errorlevel%
