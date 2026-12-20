@@ -25,9 +25,9 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Câmera (Camera2) -> Surface do MediaCodec (H.264 por hardware) -> FrameServer.
- * Opcionalmente, um Surface de preview na mesma sessão para mostrar a imagem no celular.
- * Controles e preview mudam sem parar o encoder; só a sessão da câmera é recriada.
+ * Camera (Camera2) -> MediaCodec Surface (hardware H.264) -> FrameServer.
+ * Optionally, a preview Surface in the same session to show the image on the phone.
+ * Controls and preview change without stopping the encoder; only the camera session is recreated.
  */
 class CameraEngine(
     context: Context,
@@ -60,7 +60,7 @@ class CameraEngine(
     private var request: CaptureRequest.Builder? = null
     private var drainThread: Thread? = null
 
-    // Seguir rosto: centro suavizado, em coordenadas do sensor ativo.
+    // Follow face: smoothed center, in active sensor coordinates.
     private var faceX = activeArray.centerX().toFloat()
     private var faceY = activeArray.centerY().toFloat()
     private var lastCrop: Rect? = null
@@ -77,7 +77,7 @@ class CameraEngine(
                 ?.maxByOrNull { it.bounds.width().toLong() * it.bounds.height() } ?: return
             faceX += (face.bounds.centerX() - faceX) * 0.2f
             faceY += (face.bounds.centerY() - faceY) * 0.2f
-            // Só reenvia a requisição se o recorte realmente mudou.
+            // Only resends the request if the crop actually changed.
             if (cropRegion(effectiveZoom(c), faceX, faceY) != lastCrop) applyControls()
         }
     }
@@ -100,7 +100,7 @@ class CameraEngine(
         handler.post { applyControls() }
     }
 
-    /** Surface do preview (ou null quando o app sai de cima). Recria só a sessão da câmera. */
+    /** Preview Surface (or null when the app goes to the background). Recreates only the camera session. */
     fun setPreview(surface: Surface?) {
         handler.post {
             if (stopping) return@post
@@ -114,12 +114,12 @@ class CameraEngine(
         }
     }
 
-    /** Pede um IDR agora (cliente novo ou pacote descartado). */
+    /** Requests an IDR now (new client or dropped packet). */
     fun requestKeyframe() {
         try {
             codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
         } catch (e: IllegalStateException) {
-            // encoder parando
+            // encoder stopping
         }
     }
 
@@ -131,7 +131,7 @@ class CameraEngine(
         session = null
         device = null
 
-        // EOS faz o encoder esvaziar o que ainda está na fila antes de terminar.
+        // EOS makes the encoder flush what is still queued before finishing.
         codec?.let { runCatching { it.signalEndOfInputStream() } }
         drainThread?.join(3000)
         draining = false
@@ -148,8 +148,8 @@ class CameraEngine(
     }
 
     /**
-     * Alguns encoders recusam combinações de chaves extras. Tenta a configuração completa
-     * (perfil High, nível 5.2, VBR) e cai para a mínima se o aparelho recusar.
+     * Some encoders reject combinations of extra keys. Tries the full configuration
+     * (High profile, level 5.2, VBR) and falls back to the minimal one if the device rejects it.
      */
     private fun configureEncoder(): MediaCodec {
         var lastError: MediaCodec.CodecException? = null
@@ -163,21 +163,21 @@ class CameraEngine(
                 lastError = e
             }
         }
-        throw lastError ?: IllegalStateException("encoder H.264 indisponível")
+        throw lastError ?: IllegalStateException("H.264 encoder unavailable")
     }
 
     private fun encoderFormat(tuned: Boolean): MediaFormat =
         MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, config.width, config.height).apply {
             setInteger(MediaFormat.KEY_BIT_RATE, config.bitrateMbps * 1_000_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, config.fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1) // IDR a cada 1 s: quem conecta tarde sincroniza rápido
-            // Alguns encoders (Qualcomm) só aceitam o configure com o formato de entrada declarado.
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1) // IDR every 1 s: late joiners sync quickly
+            // Some encoders (Qualcomm) only accept configure with the input format declared.
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             if (tuned) {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
                 setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel52)
                 setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-                setInteger(MediaFormat.KEY_PRIORITY, 0) // tempo real
+                setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
                 if (Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
             }
         }
@@ -195,13 +195,13 @@ class CameraEngine(
                     createSession(camera)
                 }
 
-                override fun onDisconnected(camera: CameraDevice) = fatal(camera, "Câmera desconectada")
+                override fun onDisconnected(camera: CameraDevice) = fatal(camera, "Camera disconnected")
 
                 override fun onError(camera: CameraDevice, error: Int) =
-                    fatal(camera, "Erro da câmera (código $error)")
+                    fatal(camera, "Camera error (code $error)")
             }, handler)
         } catch (e: CameraAccessException) {
-            onFatal("Não foi possível abrir a câmera: ${e.message}")
+            onFatal("Could not open the camera: ${e.message}")
         }
     }
 
@@ -230,11 +230,11 @@ class CameraEngine(
 
             override fun onConfigureFailed(s: CameraCaptureSession) {
                 if (preview != null) {
-                    // Este aparelho não aceita o preview junto com esta resolução: segue só com a transmissão.
+                    // This device does not support the preview together with this resolution: continues with the stream only.
                     previewAllowed = false
                     createSession(camera)
                 } else {
-                    onFatal("Falha ao configurar a câmera em ${config.width}×${config.height}")
+                    onFatal("Failed to configure the camera at ${config.width}×${config.height}")
                 }
             }
         }, handler)
@@ -280,13 +280,13 @@ class CameraEngine(
         try {
             s.setRepeatingRequest(builder.build(), captureCallback, handler)
         } catch (e: CameraAccessException) {
-            onFatal("Falha ao aplicar controles da câmera: ${e.message}")
+            onFatal("Failed to apply camera controls: ${e.message}")
         } catch (e: IllegalStateException) {
-            // sessão já fechada: parada ou reconfiguração em andamento
+            // session already closed: stopping or reconfiguring
         }
     }
 
-    /** Recorte centrado em (cx, cy), dentro do sensor ativo, com zoom digital. */
+    /** Crop centered at (cx, cy), within the active sensor, with digital zoom. */
     private fun cropRegion(zoom: Float, cx: Float, cy: Float): Rect {
         val z = zoom.coerceIn(1f, maxZoom)
         val w = (activeArray.width() / z).toInt()

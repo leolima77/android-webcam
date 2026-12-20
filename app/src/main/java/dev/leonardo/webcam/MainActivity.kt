@@ -19,7 +19,7 @@ import androidx.core.content.ContextCompat
 import dev.leonardo.webcam.databinding.ActivityMainBinding
 
 /**
- * Abrir o app inicia a transmissão. Fechar o app encerra. Não há botão de parar.
+ * Opening the app starts the stream. Closing the app ends it. There is no stop button.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -35,7 +35,7 @@ class MainActivity : AppCompatActivity() {
             beginStreaming()
         } else {
             StreamState.status.postValue(
-                StreamStatus(false, "Sem acesso à câmera", "Conceda a permissão e reabra o app.", error = true),
+                StreamStatus(false, "No camera access", "Grant the permission and reopen the app.", error = true),
             )
         }
     }
@@ -95,13 +95,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Aplica as preferências atuais: inicia ou reconfigura a transmissão. */
+    /** Applies the current preferences: starts or reconfigures the stream. */
     private fun applyConfig() {
         val s = service ?: return
         val cfg = resolveStream(this, settings)
         if (cfg == null) {
             StreamState.status.postValue(
-                StreamStatus(false, "Nenhuma câmera disponível", "Este aparelho não expôs câmeras para o app.", error = true),
+                StreamStatus(false, "No camera available", "This device exposed no cameras to the app.", error = true),
             )
             return
         }
@@ -109,7 +109,7 @@ class MainActivity : AppCompatActivity() {
         s.configure(cfg)
     }
 
-    /** Preview no aspecto da transmissão, com o tamanho de buffer que a câmera aceita. */
+    /** Preview with the stream's aspect ratio, using the buffer size the camera accepts. */
     private fun fitPreview(cfg: StreamConfig) {
         val preview = Capabilities.previewSize(this, cfg.cameraId, cfg.width, cfg.height)
         b.preview.visibility = if (preview != null) View.VISIBLE else View.GONE
@@ -127,7 +127,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Pill de status: a cor do ponto diz o estado; erro ganha ação de tentar de novo. */
+    /** Status pill: the dot color shows the state; an error gets a retry action. */
     private fun render(status: StreamStatus) {
         b.statusHeadline.text = status.headline
         b.statusDetail.text = status.detail
@@ -164,7 +164,7 @@ class MainActivity : AppCompatActivity() {
             bound = false
         }
         if (isFinishing) {
-            // Fechou o app: a transmissão acaba junto.
+            // App closed: the stream ends with it.
             service?.shutdown() ?: stopService(Intent(this, StreamService::class.java))
         }
         super.onDestroy()

@@ -1,76 +1,80 @@
 # Webcam Android
 
-Transforma um celular Android em webcam para o computador. Câmera via Camera2, H.264 por hardware (MediaCodec) e transmissão por TCP.
+Turns an Android phone into a webcam for your computer. Camera2 for capture, hardware H.264 (MediaCodec), streamed over TCP.
 
 ```
 Android                                 Mac
-Camera2 -> MediaCodec (H.264) -> TCP -> receptor Swift (VideoToolbox) -> janela
+Camera2 -> MediaCodec (H.264) -> TCP -> Swift receiver (VideoToolbox) -> window
                                                                       -> OBS Virtual Camera
+
+Android                                 Windows 10 / 11
+Camera2 -> MediaCodec (H.264) -> TCP -> C++ receiver (Media Foundation) -> preview window
+                                                                         -> "Webcam Android" system camera
 ```
 
-Status: protótipo. O Mac funciona com OBS como ponte para outros apps. Windows e a câmera virtual nativa estão em planejamento (ver `windows-receiver/PLAN.md`).
+Status: prototype. On the Mac it works with OBS as a bridge to other apps. On Windows 11 it is a native system camera (validated in the Camera app); Windows 10 is validated too. See `windows-receiver/README.md` for details and limits.
 
-## Estrutura
+## Layout
 
-| Arquivo | Papel |
+| File | Role |
 |---|---|
-| `app/.../CameraEngine.kt` | Camera2, encoder H.264 com surface de entrada, preview e acompanhar rosto |
-| `app/.../StreamService.kt` | Serviço em primeiro plano: câmera, encoder, servidor, wake lock e Wi-Fi lock |
-| `app/.../FrameServer.kt` | Protocolo WCM1, um cliente, descarte de backlog com retomada em keyframe |
-| `app/.../Capabilities.kt` | Consulta o que a câmera e o encoder suportam |
-| `app/.../AppSettings.kt` | Preferências, predefinições de resolução (4K, 2K, 1080p, 720p) e bitrate automático |
-| `app/.../MainActivity.kt` | Tela principal: preview, status e abertura do painel de ajustes |
-| `app/.../SettingsSheet.kt` | Painel de ajustes: câmera, resolução, fps, zoom, exposição, lanterna, estabilização, acompanhar rosto e conexão |
-| `mac-receiver/main.swift` | Receptor macOS: decodifica e mostra o vídeo numa janela |
-| `windows-receiver/` | Planejamento e instruções para o receptor Windows (ainda não implementado) |
+| `app/.../CameraEngine.kt` | Camera2, H.264 encoder with an input surface, preview and "Follow face" |
+| `app/.../StreamService.kt` | Foreground service: camera, encoder, server, wake lock and Wi-Fi lock |
+| `app/.../FrameServer.kt` | WCM1 protocol, one client, backlog dropping with resume on a keyframe |
+| `app/.../Capabilities.kt` | Queries what the camera and the encoder support |
+| `app/.../AppSettings.kt` | Preferences, resolution presets (4K, 2K, 1080p, 720p) and automatic bitrate |
+| `app/.../MainActivity.kt` | Main screen: preview, status and the settings panel |
+| `app/.../SettingsSheet.kt` | Settings panel: camera, resolution, fps, zoom, exposure, torch, stabilization, "Follow face" and connection |
+| `mac-receiver/main.swift` | macOS receiver: decodes and shows the video in a window |
+| `windows-receiver/` | Windows receiver: preview window and the system camera (COM media source, Windows 11 virtual camera, Windows 10 PnP package) |
 
-## Protocolo
+## Protocol
 
 - Handshake: `WCM1`
-- Pacote: `[int32 len][uint8 flags][int64 ptsUs][payload Annex-B]`, big-endian
+- Packet: `[int32 len][uint8 flags][int64 ptsUs][payload Annex-B]`, big-endian
 - `flags`: bit0 = keyframe, bit1 = config (SPS/PPS)
 
-## Build do app Android
+## Building the Android app
 
-1. Requisitos: Android 8.0+ (API 26), JDK 17 e Android SDK.
-2. Build de debug:
+1. Requirements: Android 8.0+ (API 26), JDK 17 and the Android SDK.
+2. Debug build:
 
    ```sh
    ./gradlew assembleDebug
    ```
 
-3. Instale num aparelho físico (o emulador não tem câmera H.264 real):
+3. Install on a physical device (the emulator has no real H.264 camera):
 
    ```sh
    adb install -r app/build/outputs/apk/debug/app-debug.apk
    ```
 
-## Build do receptor (Mac)
+## Building the receiver (Mac)
 
 ```sh
 cd mac-receiver
 swiftc -O main.swift -o webcam-receiver
 ```
 
-## Uso
+## Usage
 
-1. No celular, ative a **depuração USB** e aceite a autorização do computador.
-2. Conecte por USB e rode no computador:
+1. On the phone, enable **USB debugging** and accept the computer's authorization.
+2. Connect over USB and run this on the computer:
 
    ```sh
    adb forward tcp:9000 tcp:9000
    ./webcam-receiver 127.0.0.1 9000
    ```
 
-3. Abra o app no celular. A transmissão começa sozinha, na maior resolução disponível.
-4. Ajustes: botão no canto inferior direito. Trocar câmera, resolução, fps ou a opção "Somente USB" reinicia a transmissão na hora. Zoom, exposição, lanterna e estabilização valem na hora.
-5. Para parar, feche o app. Não há botão de parar.
+3. Open the app on the phone. Streaming starts by itself, at the highest available resolution.
+4. Settings: button in the bottom-right corner. Changing the camera, resolution, fps or the "USB only" option restarts the stream immediately. Zoom, exposure, torch and stabilization apply immediately.
+5. To stop, close the app. There is no stop button.
 
-## Limitações conhecidas
+## Known limitations
 
-- **Não aparece como câmera nativa no Zoom, Meet ou FaceTime.** No Mac, a ponte é o OBS Virtual Camera capturando a janela do receptor. A câmera virtual nativa depende de uma extensão de sistema assinada.
-- **Conexão só por USB.** O modo Wi-Fi existe na configuração, mas ainda não foi validado de ponta a ponta.
-- **Acompanhar rosto é recorte digital.** A câmera não se move; o app desloca o recorte dentro do sensor e exige zoom de pelo menos 1,5×. Depende da detecção de rosto do hardware.
-- Zoom digital limitado a 8×.
-- A resolução máxima depende do que o encoder do aparelho aceita (H.264 nível 5.2, ~9,4 Mpx). A lista de predefinições mostra só o que a câmera oferece de fato.
-- Se o celular entrar em modo de espera, a transmissão para até a tela ser acordada.
+- **It does not show up as a native camera in Zoom, Meet or FaceTime on the Mac.** On the Mac, the bridge is OBS Virtual Camera capturing the receiver's window. A native virtual camera depends on a signed system extension.
+- **USB connection only.** Wi-Fi mode exists in the settings, but it has not been validated end to end.
+- **"Follow face" is a digital crop.** The camera does not move; the app shifts the crop inside the sensor and needs at least 1.5× zoom. It relies on the hardware's face detection.
+- Digital zoom is limited to 8×.
+- The maximum resolution depends on what the device's encoder accepts (H.264 level 5.2, ~9.4 Mpx). The preset list shows only what the camera really offers.
+- If the phone goes to sleep, the stream stops until the screen is woken up.

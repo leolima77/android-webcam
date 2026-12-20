@@ -15,10 +15,10 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Painel lateral de ajustes. Nada precisa de "Aplicar":
- * - Zoom, exposição, lanterna, estabilização e acompanhar rosto valem na hora (onLive).
- * - Câmera, resolução, fps e conexão reiniciam a transmissão assim que mudam (onRestart).
- * - Bitrate não é ajustável: é calculado pela resolução e pelo fps.
+ * Side settings panel. Nothing needs "Apply":
+ * - Zoom, exposure, torch, stabilization and face follow take effect immediately (onLive).
+ * - Camera, resolution, fps and connection restart the stream as soon as they change (onRestart).
+ * - Bitrate is not adjustable: it is calculated from the resolution and fps.
  */
 class SettingsSheet(
     private val context: Context,
@@ -42,7 +42,7 @@ class SettingsSheet(
             setBackgroundDrawableResource(R.drawable.bg_panel)
         }
 
-        // Estados iniciais antes de ligar os listeners, para não disparar eventos falsos.
+        // Initial states before attaching the listeners, to avoid firing false events.
         b.switchTorch.isChecked = draft.controls.torch
         b.switchStabilization.isChecked = draft.controls.stabilization
         b.switchFaceFollow.isChecked = draft.controls.faceFollow
@@ -109,7 +109,7 @@ class SettingsSheet(
         onRestart(draft)
     }
 
-    /** Carrega tudo o que depende da câmera escolhida. Não reinicia nada sozinho. */
+    /** Loads everything that depends on the chosen camera. Does not restart anything by itself. */
     private fun loadCamera(camId: String) {
         presets = resolutionPresets(Capabilities.sizes(context, camId))
         val current = presets.indexOfFirst { it.size.width == draft.width && it.size.height == draft.height }
@@ -122,9 +122,9 @@ class SettingsSheet(
         val supportsFace = Capabilities.faceDetectSupported(context, camId)
         b.switchFaceFollow.isEnabled = supportsFace
         b.subFaceFollow.text = if (supportsFace) {
-            "Recorta a imagem no seu rosto, com zoom mínimo de 1,5×"
+            "Crops the image around your face, with a minimum zoom of 1.5×"
         } else {
-            "Indisponível nesta câmera"
+            "Unavailable on this camera"
         }
     }
 
@@ -166,7 +166,7 @@ class SettingsSheet(
         b.switchTorch.isEnabled = Capabilities.hasFlash(context, camId)
     }
 
-    /** Com acompanhar rosto, o zoom mínimo é 1,5×: o recorte precisa de folga para se mover. */
+    /** With face follow, the minimum zoom is 1.5×: the crop needs slack to move. */
     private fun syncZoomSeek() {
         val minProgress = if (draft.controls.faceFollow) progressOf(FACE_MIN_ZOOM) else 0
         b.seekZoom.min = minProgress
@@ -177,8 +177,8 @@ class SettingsSheet(
     }
 
     /**
-     * Preenche um grupo de chips. O listener é removido antes de limpar, para que trocar
-     * os chips não dispare escolhas falsas, e só volta depois da seleção inicial.
+     * Fills a chip group. The listener is removed before clearing, so that swapping
+     * the chips does not fire false selections, and it is only restored after the initial selection.
      */
     private fun fillChips(group: ChipGroup, labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
         group.setOnCheckedStateChangeListener(null)

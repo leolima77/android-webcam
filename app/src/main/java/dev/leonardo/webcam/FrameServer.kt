@@ -11,20 +11,20 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** Pacote H.264 em Annex-B, já encodado pelo MediaCodec. */
+/** H.264 packet in Annex-B, already encoded by MediaCodec. */
 class EncodedPacket(val data: ByteArray, val ptsUs: Long, val isKey: Boolean, val isConfig: Boolean)
 
 private val MAGIC = "WCM1".toByteArray(Charsets.US_ASCII)
 private const val QUEUE_CAPACITY = 8
 
 /**
- * Protocolo consumido pelo receptor do Mac:
+ * Protocol consumed by the Mac receiver:
  *   handshake: "WCM1"
- *   pacote:    [int len][byte flags][long ptsUs][payload]   (big-endian)
+ *   packet:    [int len][byte flags][long ptsUs][payload]   (big-endian)
  *   flags:     bit0 = keyframe, bit1 = config (SPS/PPS)
  *
- * Um cliente por vez. Cliente lento não trava a câmera: o backlog é descartado
- * e a transmissão recomeça no próximo keyframe.
+ * One client at a time. A slow client does not block the camera: the backlog is dropped
+ * and the stream resumes at the next keyframe.
  */
 class FrameServer(
     val port: Int,
@@ -108,7 +108,7 @@ class FrameServer(
                 if (packet.isKey) waitingKey = false
                 return
             }
-            // Cliente lento: descarta o backlog e recomeça no próximo keyframe.
+            // Slow client: drops the backlog and resumes at the next keyframe.
             queue.clear()
             config?.let { queue.offer(it) }
             waitingKey = true
@@ -128,7 +128,7 @@ class FrameServer(
                         if (queue.isEmpty()) out.flush()
                     }
                 } catch (e: IOException) {
-                    // cliente desconectou
+                    // client disconnected
                 } finally {
                     close()
                 }

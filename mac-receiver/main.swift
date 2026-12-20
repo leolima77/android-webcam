@@ -3,11 +3,11 @@ import AVFoundation
 import CoreMedia
 import Darwin
 
-// Receptor do "Webcam Android" (protocolo em FrameServer.kt):
-//   handshake "WCM1", depois pacotes [u32 len][u8 flags][i64 ptsUs][payload H.264 Annex-B]
+// Receiver for "Webcam Android" (protocol in FrameServer.kt):
+//   handshake "WCM1", then packets [u32 len][u8 flags][i64 ptsUs][payload H.264 Annex-B]
 //   flags: bit0 = keyframe, bit1 = config (SPS/PPS)
-// Uso: webcam-receiver [host] [porta]  (padrão 127.0.0.1 9000, com `adb forward tcp:9000 tcp:9000`)
-// Teclas na janela: R gira 90°, M espelha, F tela cheia.
+// Usage: webcam-receiver [host] [port]  (default 127.0.0.1 9000, with `adb forward tcp:9000 tcp:9000`)
+// Window keys: R rotates 90°, M mirrors, F full screen.
 
 let protocolMagic: [UInt8] = Array("WCM1".utf8)
 let headerSize = 13
@@ -51,7 +51,7 @@ func readExactly(_ fd: Int32, _ count: Int) -> [UInt8]? {
     return buffer
 }
 
-// MARK: - Decodificação (H.264 -> CMSampleBuffer para o AVSampleBufferDisplayLayer)
+// MARK: - Decoding (H.264 -> CMSampleBuffer for the AVSampleBufferDisplayLayer)
 
 final class Decoder {
     private var sps: [UInt8]?
@@ -91,11 +91,11 @@ final class Decoder {
 
         let isKey = (flags & 0x01) != 0 || frameNALs.contains { ($0[0] & 0x1F) == 5 }
         if !synced {
-            guard isKey else { return nil } // só entra em keyframe
+            guard isKey else { return nil } // only enters on a keyframe
             synced = true
         }
 
-        // Annex-B -> AVCC: cada NAL recebe prefixo de 4 bytes com o tamanho.
+        // Annex-B -> AVCC: each NAL gets a 4-byte length prefix.
         var avcc: [UInt8] = []
         avcc.reserveCapacity(payload.count + 4 * frameNALs.count)
         for nal in frameNALs {
@@ -186,7 +186,7 @@ final class Decoder {
               let result = sample
         else { return nil }
 
-        // Exibir assim que decodificado, sem esperar o relógio: menor latência.
+        // Display as soon as decoded, without waiting for the clock: lower latency.
         if let attachments = CMSampleBufferGetSampleAttachmentsArray(result, createIfNecessary: true)
             as? [NSMutableDictionary], let first = attachments.first {
             first[kCMSampleAttachmentKey_DisplayImmediately] = kCFBooleanTrue
@@ -195,7 +195,7 @@ final class Decoder {
     }
 }
 
-// MARK: - Cliente TCP (thread própria, reconecta sozinho)
+// MARK: - TCP client (own thread, reconnects automatically)
 
 final class ReceiverClient {
     private let host: String
@@ -221,28 +221,28 @@ final class ReceiverClient {
 
     private func runForever() {
         while true {
-            onStatus("conectando \(host):\(port)")
+            onStatus("connecting to \(host):\(port)")
             if let fd = openSocket(host: host, port: port) {
                 session(fd)
                 close(fd)
             }
-            onStatus("sem conexão, tentando de novo")
+            onStatus("no connection, retrying")
             Thread.sleep(forTimeInterval: 1)
         }
     }
 
     private func session(_ fd: Int32) {
         guard readExactly(fd, protocolMagic.count) == protocolMagic else {
-            onStatus("protocolo inválido (o app Android está na porta certa?)")
+            onStatus("invalid protocol (is the Android app on the right port?)")
             return
         }
         decoder.reset()
-        onStatus("conectado")
+        onStatus("connected")
 
         while let header = readExactly(fd, headerSize) {
             let length = Int(header[0]) << 24 | Int(header[1]) << 16 | Int(header[2]) << 8 | Int(header[3])
             guard length > 0, length <= maxPayload else {
-                onStatus("pacote inválido")
+                onStatus("invalid packet")
                 return
             }
             var pts: Int64 = 0
@@ -257,7 +257,7 @@ final class ReceiverClient {
     }
 }
 
-// MARK: - Janela
+// MARK: - Window
 
 final class VideoView: NSView {
     let display = AVSampleBufferDisplayLayer()
@@ -280,7 +280,7 @@ final class VideoView: NSView {
     }
 
     required init?(coder: NSCoder) {
-        fatalError("não usado")
+        fatalError("not used")
     }
 
     override func layout() {
@@ -295,7 +295,7 @@ final class VideoView: NSView {
                                 width: swap ? b.height : b.width,
                                 height: swap ? b.width : b.height)
         display.position = CGPoint(x: b.midX, y: b.midY)
-        // Gira primeiro e espelha depois: o espelho acontece na tela, não no quadro original.
+        // Rotates first and mirrors afterwards: the mirroring happens on screen, not on the original frame.
         let rotate = CGAffineTransform(rotationAngle: CGFloat(rotation) * .pi / 180)
         let mirror = mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity
         display.setAffineTransform(rotate.concatenating(mirror))
@@ -328,7 +328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        setTitle("aguardando")
+        setTitle("waiting")
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.handleKey(event) ?? event
@@ -377,7 +377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-// MARK: - Entrada
+// MARK: - Entry point
 
 let arguments = CommandLine.arguments
 let host = arguments.count > 1 ? arguments[1] : "127.0.0.1"
