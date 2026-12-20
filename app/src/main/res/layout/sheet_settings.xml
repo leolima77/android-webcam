@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:paddingStart="24dp"
+    android:paddingEnd="8dp"
+    android:paddingTop="16dp"
+    android:paddingBottom="16dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Ajustes"
+            android:textAppearance="?attr/textAppearanceHeadlineSmall" />
+
+        <ImageButton
+            android:id="@+id/buttonClose"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Fechar ajustes"
+            android:src="@drawable/ic_close" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:paddingEnd="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- Câmera: muda o encoder, pede "Reiniciar transmissão" -->
+            <TextView
+                style="@style/Webcam_Section"
+                android:text="Câmera" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipCamera"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="8dp"
+                app:singleSelection="true"
+                app:selectionRequired="true" />
+
+            <TextView
+                style="@style/Webcam_Label"
+                android:layout_marginTop="16dp"
+                android:text="Resolução" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipResolution"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="8dp"
+                app:chipSpacingVertical="8dp"
+                app:singleSelection="true"
+                app:selectionRequired="true" />
+
+            <TextView
+                style="@style/Webcam_Label"
+                android:layout_marginTop="16dp"
+                android:text="Quadros por segundo" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipFps"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="8dp"
+                app:singleSelection="true"
+                app:selectionRequired="true" />
+
+            <View
+                style="@style/Webcam_Divider" />
+
+            <!-- Imagem: aplica na hora, sem reiniciar -->
+            <TextView
+                style="@style/Webcam_Section"
+                android:text="Imagem" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/Webcam_Label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Zoom" />
+
+                <TextView
+                    android:id="@+id/textZoom"
+                    style="@style/Webcam_Value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/seekZoom"
+                android:layout_width="match_parent"
+                android:layout_height="48dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/Webcam_Label"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Exposição" />
+
+                <TextView
+                    android:id="@+id/textExposure"
+                    style="@style/Webcam_Value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <SeekBar
+                android:id="@+id/seekExposure"
+                android:layout_width="match_parent"
+                android:layout_height="48dp" />
+
+            <LinearLayout
+                style="@style/Webcam_Row"
+                android:layout_marginTop="8dp">
+
+                <LinearLayout
+                    style="@style/Webcam_RowText">
+
+                    <TextView
+                        style="@style/Webcam_RowTitle"
+                        android:text="Lanterna" />
+                </LinearLayout>
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchTorch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Webcam_Row">
+
+                <LinearLayout
+                    style="@style/Webcam_RowText">
+
+                    <TextView
+                        style="@style/Webcam_RowTitle"
+                        android:text="Estabilização eletrônica" />
+
+                    <TextView
+                        style="@style/Webcam_RowSubtitle"
+                        android:text="Suaviza tremores, mas pode reduzir a nitidez" />
+                </LinearLayout>
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchStabilization"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Webcam_Row">
+
+                <LinearLayout
+                    style="@style/Webcam_RowText">
+
+                    <TextView
+                        style="@style/Webcam_RowTitle"
+                        android:text="Acompanhar rosto" />
+
+                    <TextView
+                        android:id="@+id/subFaceFollow"
+                        style="@style/Webcam_RowSubtitle"
+                        android:text="Recorta a imagem no seu rosto, com zoom mínimo de 1,5×" />
+                </LinearLayout>
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchFaceFollow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp" />
+            </LinearLayout>
+
+            <View
+                style="@style/Webcam_Divider" />
+
+            <!-- Conexão: troca o servidor, reinicia a conexão com o Mac -->
+            <TextView
+                style="@style/Webcam_Section"
+                android:text="Conexão" />
+
+            <LinearLayout
+                style="@style/Webcam_Row">
+
+                <LinearLayout
+                    style="@style/Webcam_RowText">
+
+                    <TextView
+                        style="@style/Webcam_RowTitle"
+                        android:text="Somente USB" />
+
+                    <TextView
+                        style="@style/Webcam_RowSubtitle"
+                        android:text="Mais seguro: a câmera não fica acessível na rede Wi-Fi" />
+                </LinearLayout>
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchUsbOnly"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="16dp"
+        android:text="Trocar câmera, resolução, fps ou conexão reinicia a transmissão na hora. O Mac reconecta sozinho."
+        android:textAppearance="?attr/textAppearanceBodySmall"
+        android:textColor="#B9BCC6" />
+</LinearLayout>

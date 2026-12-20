@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="status_live">#34D399</color>
+    <color name="status_error">#F87171</color>
+    <color name="status_idle">#9CA3AF</color>
+    <color name="scrim_pill">#CC16181D</color>
+    <color name="panel_surface">#F5121316</color>
+</resources>
