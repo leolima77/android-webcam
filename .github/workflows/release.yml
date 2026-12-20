@@ -277,7 +277,9 @@ jobs:
           [ -f "$APK" ] || { echo "::error::$APK was not produced."; exit 1; }
           "$APKSIGNER" verify --print-certs "$APK"
           if [ "$SIGNED" = "true" ]; then
-            CERT="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            # Build-tools 35 prints "Signer #1 certificate SHA-256 digest: ..."; newer ones print
+            # "V2 Signer: certificate SHA-256 digest: ...". Accept both.
+            CERT="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^.*certificate SHA-256 digest: //p' | head -1)"
             [ -n "$CERT" ] || { echo "::error::Could not read the APK signing certificate."; exit 1; }
             echo "cert_sha256=$CERT" >> "$GITHUB_OUTPUT"
           fi
