@@ -47,15 +47,15 @@ Thanks for helping. This file says how to propose a change so it can be reviewed
 | Docs only | read it once as a newcomer | links and commands are correct |
 
 CI (`.github/workflows/release.yml`) builds the Windows installer and the Android app (unit tests plus an APK) on
-every pull request that touches `windows-receiver/`, `app/` or the Gradle build files. **It only proves the code
-compiles and the pinned inputs match.** It does not install the camera, it has no phone, it does not run the Android
-app, and it does not build the Mac receiver. Your manual test is the real check.
+every pull request that touches `windows-receiver/`, `app/` or the Gradle build files. It checks that the code builds and
+the pinned inputs match. It does not install the camera or use a phone, and it does not build the Mac receiver, so describe
+your own test too.
 
-## Being honest about testing
+## Describing your testing
 
-The pull request asks for three lists: what you ran, what you did not run, and what could break. Use them. "Works on my
-machine" with the phone model, Windows build and graphics card is useful; "should work" is not evidence. Please do not write
-that something is validated unless you saw it work; mark it *measured*, *inferred* or *unknown*.
+The pull request asks for three lists: what you ran, what you did not run, and what could break. "Works on my machine" with
+the phone model, Windows build and graphics card is useful; "should work" is not evidence. Write that something is
+validated only if you saw it work, and mark results *measured*, *inferred* or *unknown*.
 
 ## Safe testing of system-level changes
 
