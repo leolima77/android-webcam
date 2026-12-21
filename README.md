@@ -15,7 +15,7 @@ broadly tested. Read [Status](#status) before relying on it.
 - [Repository map](#repository-map)
 - [Develop: clone, build, test](#develop-clone-build-test)
 - [Contribute](#contribute)
-- [Security and privacy](#security-and-privacy) / [Known limitations](#known-limitations) / [License](#license)
+- [Security and privacy](#security-and-privacy) / [Privacy](#privacy) / [Code signing policy](#code-signing-policy) / [Known limitations](#known-limitations) / [License](#license)
 
 ## Status
 
@@ -183,6 +183,28 @@ comments, UI strings, docs, commit messages) is in English.
   bundles unmodified Android platform-tools (`adb`, Apache-2.0; see the installed `THIRD_PARTY_NOTICES.txt`) and never
   restarts or kills an `adb` server it did not start.
 - Security problems: use the repository's private vulnerability reporting (Security tab) if it is enabled; otherwise open an issue that asks for a private channel and does not include details.
+
+### Privacy
+
+This project does not collect, store or send user data to any server, and it has no analytics or telemetry. The video goes
+only from the phone to the receiver you connect: over the USB cable by default, or over your local network if you turn on
+Wi-Fi mode. The phone app declares the `INTERNET` permission only because Android requires it to open that listening
+socket; the repository has no HTTP client code. The Windows installer and helper do not download anything. Logs stay on your
+computer (`%ProgramData%\AndroidWebcam\` and `%LOCALAPPDATA%\AndroidWebcam\`). The bundled Android platform-tools `adb` is
+Google's unmodified program and keeps its own behaviour.
+
+## Code signing policy
+
+**The Windows installer is not code-signed yet**, which is why Windows SmartScreen warns when you download or run it (see
+[Install](#install) for how to continue). The maintainer plans to apply for free code signing from the
+[SignPath Foundation](https://signpath.org/) for open source projects. That application has not been made and nothing is
+approved. Until then, check a download against the SHA-256 in the release notes and with the build-provenance attestation
+(`gh attestation verify <file> --repo leolima77/android-webcam`).
+
+If the application is accepted, this section will be updated with the signing statement that SignPath requires.
+
+The project has a single maintainer, Leonardo Pereira ([leolima77](https://github.com/leolima77)), who holds the author,
+reviewer and approver roles. Releases are built by GitHub Actions from a version tag (see [docs/releasing.md](docs/releasing.md)).
 
 ## Known limitations
 
