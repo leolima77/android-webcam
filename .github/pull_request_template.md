@@ -43,4 +43,4 @@
 - [ ] If this changes install/uninstall, I tested install, upgrade, uninstall and a forced failure on a recoverable machine,
       or I say above which of these I did not run.
 - [ ] If this changes the protocol, the app and every receiver still agree (or the handshake changes).
-- [ ] I have the right to submit this code (the project has no license yet, see the README).
+- [ ] I have the right to submit this code and I agree it is licensed under the MIT License (see `LICENSE`).
