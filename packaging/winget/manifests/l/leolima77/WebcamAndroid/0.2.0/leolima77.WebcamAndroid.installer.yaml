@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+
+PackageIdentifier: leolima77.WebcamAndroid
+PackageVersion: 0.2.0
+MinimumOSVersion: 10.0.22000.0
+InstallerType: inno
+Scope: machine
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+UpgradeBehavior: install
+ReleaseDate: 2026-12-20
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/leolima77/android-webcam/releases/download/v0.2.0/WebcamAndroid-Setup-0.2.0.exe
+  InstallerSha256: 1DE99F499264AC916D1A0E39C7B65CA7825636892633B223F4D3F77CF6630661
+  ProductCode: '{B7D0E5A2-3C4F-4E8B-9A61-2F5D8C1E7A94}_is1'
+ManifestType: installer
+ManifestVersion: 1.6.0

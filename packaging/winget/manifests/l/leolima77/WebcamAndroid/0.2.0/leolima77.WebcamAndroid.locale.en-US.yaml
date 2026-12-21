@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: leolima77.WebcamAndroid
+PackageVersion: 0.2.0
+PackageLocale: en-US
+Publisher: Leonardo Pereira
+PublisherUrl: https://github.com/leolima77
+PublisherSupportUrl: https://github.com/leolima77/android-webcam/issues
+PackageName: Webcam Android
+PackageUrl: https://github.com/leolima77/android-webcam
+License: MIT
+LicenseUrl: https://github.com/leolima77/android-webcam/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Leonardo Pereira
+ShortDescription: Use an Android phone as a webcam on Windows 11 over a USB cable.
+Description: >-
+  Registers a system camera named "Webcam Android" that shows the video of an Android phone sent over USB (adb forward).
+  Teams, Zoom, browsers and the Windows Camera app can use it. The installer also sets up Google's unmodified Android
+  platform-tools adb and a small helper that keeps the USB connection in place. Needs the Webcam Android app on the phone
+  (APK on the project's releases page) and USB debugging turned on.
+Moniker: webcam-android
+Tags:
+- android
+- camera
+- virtual-camera
+- webcam
+ReleaseNotesUrl: https://github.com/leolima77/android-webcam/releases/tag/v0.2.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

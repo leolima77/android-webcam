@@ -114,6 +114,7 @@ adb forward tcp:9000 tcp:9000
 | `windows-receiver/installer/` | Inno Setup script and `build-installer.ps1` that produce the EXE |
 | `windows-receiver/install.ps1`, `uninstall.ps1` | Windows 10 PnP driver path (experimental) |
 | `.github/workflows/release.yml` | CI: builds the Windows installer and the signed Android APK; publishes both from a version tag |
+| `packaging/winget/` | winget manifest of a release (a copy for review; not published to winget yet). See its README |
 | `docs/` | See below |
 
 Documentation, and how far to trust each file:
