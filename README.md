@@ -21,7 +21,7 @@ broadly tested. Read [Status](#status) before relying on it.
 
 | Part | State | Notes |
 |---|---|---|
-| Android app (`app/`) | Works on one phone (POCO F4). **APK published from the next tagged release.** | Rebuilt after the English translation and run on the phone: streams 1920×1080 at 30 fps by default. The release workflow builds and signs `WebcamAndroid-<version>.apk` on a version tag; the v0.1.0 release predates that job, so until the next tag build it from source. Only the preset selection has unit tests. |
+| Android app (`app/`) | Works on one phone (POCO F4). **Signed APK published from v0.2.0** (pre-release). | Rebuilt after the English translation and run on the phone: streams 1920×1080 at 30 fps by default. The release workflow builds and signs `WebcamAndroid-<version>.apk` on a version tag; the v0.1.0 release has no APK. Not on Google Play. Only the preset selection has unit tests. |
 | Windows 11 camera + installer (`windows-receiver/`) | **Works.** Pre-release on [Releases](https://github.com/leolima77/android-webcam/releases). | One PC (Intel graphics), seen in the Windows Camera app. Teams, Zoom and browsers are untested. The installer is **unsigned**. |
 | Windows 10 | **Not supported by the installer.** | A PnP driver path exists in the repo (`windows-receiver/install.ps1`) and an earlier session reported it working. It has not been re-verified and is not packaged. |
 | macOS receiver (`mac-receiver/`) | A window that shows the phone's video; OBS can capture it. | **No native camera** (that needs a signed system extension). Build from source; there is no installer. |
@@ -35,7 +35,9 @@ broadly tested. Read [Status](#status) before relying on it.
 1. **Install the Android app** on the phone (see below).
 2. **Download** `WebcamAndroid-Setup-<version>.exe` from the [Releases](https://github.com/leolima77/android-webcam/releases) page and run it. It asks for
    administrator permission once. Because the file is not code-signed yet, Windows shows "Windows protected your PC" or
-   "unknown publisher": choose **More info**, then **Run anyway**. (Optional check: the release lists the file's SHA-256
+   "unknown publisher": choose **More info**, then **Run anyway**. Edge may also block the download itself ("not commonly
+   downloaded"): open the downloads list (Ctrl+J), click the three dots next to the file, choose **Keep**, then **Show more**
+   and **Keep anyway**. (Optional check: the release lists the file's SHA-256
    and has a build-provenance attestation, `gh attestation verify <file> --repo leolima77/android-webcam`.)
 3. **One-time phone setup:** turn on Developer options (Settings, About phone, tap "Build number" 7 times), then turn on
    **USB debugging**. Connect the cable and tap **Allow** on the phone's prompt.
@@ -52,7 +54,7 @@ What this version does not do: output is fixed at 1280x720, 30 fps; USB only; no
 
 ### Android app
 
-Download `WebcamAndroid-<version>.apk` from the [Releases](https://github.com/leolima77/android-webcam/releases) page and open it on the phone (or `adb install -r WebcamAndroid-<version>.apk`). The release workflow builds and signs the APK on every version tag; the v0.1.0 release predates the Android job, so before the next tag build it from source:
+Download `WebcamAndroid-<version>.apk` from the [Releases](https://github.com/leolima77/android-webcam/releases) page and open it on the phone (or `adb install -r WebcamAndroid-<version>.apk`). The release workflow builds and signs the APK on every version tag (v0.2.0 is the first release that has one; the release notes show the signing certificate's SHA-256). To build it from source instead:
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug                 # needs JDK 17 and the Android SDK

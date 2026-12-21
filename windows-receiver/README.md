@@ -49,7 +49,7 @@ It loads the DLL in-process, exercises both the media-source path and the `IMFAc
 
 Download it from the repository's **Releases** page (built and published by `.github/workflows/release.yml` when a version tag is pushed; see `docs/releasing.md`). The EXE is never committed to git.
 
-`dist\WebcamAndroid-Setup-0.1.0.exe` installs everything with one UAC prompt: the camera "Webcam Android" (to `C:\Program Files\AndroidWebcam`), the unmodified Android platform-tools `adb` (Apache-2.0, see `installer\THIRD_PARTY_NOTICES.txt`) and a hidden helper that keeps `adb forward tcp:9000 tcp:9000` in place for you at every logon and every time the phone is plugged in. Nothing else is needed: no OBS, no compiler, no scripts to run. Uninstall it from "Installed apps" (or run `unins000.exe /VERYSILENT`); that removes the camera, the registration, the files and the helper.
+`dist\WebcamAndroid-Setup-<version>.exe` installs everything with one UAC prompt: the camera "Webcam Android" (to `C:\Program Files\AndroidWebcam`), the unmodified Android platform-tools `adb` (Apache-2.0, see `installer\THIRD_PARTY_NOTICES.txt`) and a hidden helper that keeps `adb forward tcp:9000 tcp:9000` in place for you at every logon and every time the phone is plugged in. Nothing else is needed: no OBS, no compiler, no scripts to run. Uninstall it from "Installed apps" (or run `unins000.exe /VERYSILENT`); that removes the camera, the registration, the files and the helper.
 
 Build it (needs Inno Setup 6 and the Windows SDK/MSVC): `powershell -File installer\build-installer.ps1`. It builds the binaries, checks adb against the pinned SHA-256 values, runs Inno Setup and prints the SHA-256 of the result. `dist\` is git-ignored: never commit binaries.
 
